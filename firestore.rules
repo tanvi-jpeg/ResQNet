@@ -1,0 +1,720 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------------------
+    // Primitive Helpers (Zero DB reads where possible)
+    // ----------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'tanvimm033@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasActiveProfile() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        currentUserDoc().active == true;
+    }
+
+    function isApprovedRescuer() {
+      return hasActiveProfile() && (
+        (currentUserDoc().role == 'rescuer' && currentUserDoc().approvalStatus != 'rejected') ||
+        (currentUserDoc().requestedRole == 'rescuer' && currentUserDoc().approvalStatus != 'rejected')
+      );
+    }
+
+    function isActiveVolunteer() {
+      return hasActiveProfile() && currentUserDoc().role == 'volunteer';
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRole(r) {
+      return r in ['victim', 'volunteer', 'rescuer', 'admin'];
+    }
+
+    function isValidApproval(s) {
+      return s in ['approved', 'pending', 'rejected'];
+    }
+
+    function isValidAvailability(a) {
+      return a in ['available', 'busy', 'offline'];
+    }
+
+    function isValidEmergencyType(t) {
+      return t in ['Medical', 'Flood', 'Earthquake', 'Landslide', 'Fire', 'Trapped', 'Other'];
+    }
+
+    function isValidSeverity(s) {
+      return s in ['critical', 'high', 'medium', 'low'];
+    }
+
+    function isValidEmergencyStatus(s) {
+      return s in [
+        'sos_sent',
+        'sos_received',
+        'request_received',
+        'acknowledged',
+        'rescuer_assigned',
+        'help_on_the_way',
+        'reached_location',
+        'victim_assisted',
+        'resolved',
+        'rejected'
+      ];
+    }
+
+    function isValidSourceMode(m) {
+      return m in ['online', 'offline_sync', 'ble_relay'];
+    }
+
+    function isValidAckStatus(s) {
+      return s in ['pending', 'queued', 'relayed', 'delivered', 'acknowledged'];
+    }
+
+    // ----------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // ----------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'role', 'requestedRole',
+          'approvalStatus', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'bloodGroup', 'emergencyContact',
+          'role', 'requestedRole', 'approvalStatus', 'active', 'availability',
+          'locationText', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidBoundedString(data.fullName, 1, 120) &&
+        isValidBoundedString(data.email, 3, 180) &&
+        (!('phone' in data) || isValidOptionalString(data.phone, 32)) &&
+        (!('bloodGroup' in data) || data.bloodGroup in ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']) &&
+        (!('emergencyContact' in data) || isValidOptionalString(data.emergencyContact, 64)) &&
+        isValidRole(data.role) &&
+        isValidRole(data.requestedRole) &&
+        isValidApproval(data.approvalStatus) &&
+        data.active is bool &&
+        (!('availability' in data) || isValidAvailability(data.availability)) &&
+        (!('locationText' in data) || isValidOptionalString(data.locationText, 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'role', 'approvalStatus', 'availability', 'active', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'approvalStatus', 'availability', 'active', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidBoundedString(data.displayName, 1, 120) &&
+        isValidRole(data.role) &&
+        isValidApproval(data.approvalStatus) &&
+        isValidAvailability(data.availability) &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRescuer(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'approvalStatus', 'availability', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'unitName', 'specialty', 'approvalStatus',
+          'availability', 'activeAssignmentId', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidBoundedString(data.displayName, 1, 120) &&
+        (!('unitName' in data) || isValidOptionalString(data.unitName, 120)) &&
+        (!('specialty' in data) || isValidOptionalString(data.specialty, 100)) &&
+        isValidApproval(data.approvalStatus) &&
+        isValidAvailability(data.availability) &&
+        (!('activeAssignmentId' in data) || isValidOptionalString(data.activeAssignmentId, 128)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVolunteer(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'availability', 'relayEnabled', 'relayedCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'region', 'availability', 'relayEnabled', 'relayedCount', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidBoundedString(data.displayName, 1, 120) &&
+        (!('region' in data) || isValidOptionalString(data.region, 120)) &&
+        isValidAvailability(data.availability) &&
+        data.relayEnabled is bool &&
+        data.relayedCount is number && data.relayedCount >= 0 && data.relayedCount <= 1000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmergency(data) {
+      return data.keys().hasAll([
+          'emergencyId', 'victimUid', 'victimName', 'emergencyType', 'severity',
+          'peopleCount', 'description', 'latitude', 'longitude', 'address',
+          'status', 'assignedRescuerUid', 'assignedRescuerName',
+          'hopCount', 'maximumHops', 'sourceMode', 'integrityHash',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'emergencyId', 'victimUid', 'victimName', 'emergencyType', 'severity',
+          'peopleCount', 'description', 'latitude', 'longitude', 'address',
+          'status', 'assignedRescuerUid', 'assignedRescuerName',
+          'hopCount', 'maximumHops', 'sourceMode', 'integrityHash',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.emergencyId) &&
+        isValidId(data.victimUid) &&
+        isValidBoundedString(data.victimName, 1, 120) &&
+        isValidEmergencyType(data.emergencyType) &&
+        isValidSeverity(data.severity) &&
+        data.peopleCount is number && data.peopleCount >= 1 && data.peopleCount <= 500 &&
+        isValidOptionalString(data.description, 1000) &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        isValidOptionalString(data.address, 240) &&
+        isValidEmergencyStatus(data.status) &&
+        isValidOptionalString(data.assignedRescuerUid, 128) &&
+        isValidOptionalString(data.assignedRescuerName, 120) &&
+        data.hopCount is number && data.hopCount >= 0 && data.hopCount <= 20 &&
+        data.maximumHops is number && data.maximumHops >= 1 && data.maximumHops <= 20 &&
+        data.hopCount <= data.maximumHops &&
+        isValidSourceMode(data.sourceMode) &&
+        isValidOptionalString(data.integrityHash, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+          'messageId', 'emergencyId', 'senderId', 'senderName', 'senderRole',
+          'recipientRole', 'messageType', 'payload', 'latitude', 'longitude',
+          'hopCount', 'maximumHops', 'acknowledgementStatus', 'integrityHash',
+          'expiryTimestamp', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageId', 'emergencyId', 'senderId', 'senderName', 'senderRole',
+          'recipientRole', 'messageType', 'payload', 'latitude', 'longitude',
+          'hopCount', 'maximumHops', 'acknowledgementStatus', 'integrityHash',
+          'expiryTimestamp', 'createdAt'
+        ]) &&
+        isValidId(data.messageId) &&
+        isValidId(data.emergencyId) &&
+        isValidId(data.senderId) &&
+        isValidBoundedString(data.senderName, 1, 120) &&
+        isValidRole(data.senderRole) &&
+        data.recipientRole in ['all', 'victim', 'volunteer', 'rescuer', 'admin'] &&
+        data.messageType in ['sos', 'text', 'status', 'ack', 'relay'] &&
+        isValidBoundedString(data.payload, 1, 1000) &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.hopCount is number && data.hopCount >= 0 && data.hopCount <= 20 &&
+        data.maximumHops is number && data.maximumHops >= 1 && data.maximumHops <= 20 &&
+        data.hopCount <= data.maximumHops &&
+        isValidAckStatus(data.acknowledgementStatus) &&
+        isValidOptionalString(data.integrityHash, 128) &&
+        data.expiryTimestamp is number && data.expiryTimestamp >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAssignment(data) {
+      return data.keys().hasAll([
+          'assignmentId', 'emergencyId', 'rescuerUid', 'victimUid', 'status', 'note',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assignmentId', 'emergencyId', 'rescuerUid', 'victimUid', 'status', 'note',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.assignmentId) &&
+        isValidId(data.emergencyId) &&
+        isValidId(data.rescuerUid) &&
+        isValidId(data.victimUid) &&
+        data.status in ['accepted', 'en_route', 'on_scene', 'resolved', 'rejected'] &&
+        isValidOptionalString(data.note, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'notificationId', 'recipientUid', 'emergencyId', 'title', 'body',
+          'severity', 'read', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'notificationId', 'recipientUid', 'emergencyId', 'title', 'body',
+          'severity', 'read', 'createdAt'
+        ]) &&
+        isValidId(data.notificationId) &&
+        isValidId(data.recipientUid) &&
+        isValidOptionalString(data.emergencyId, 128) &&
+        isValidBoundedString(data.title, 1, 140) &&
+        isValidBoundedString(data.body, 1, 500) &&
+        data.severity in ['info', 'warning', 'critical', 'success'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDeviceRegistration(data) {
+      return data.keys().hasAll([
+          'deviceId', 'ownerUid', 'deviceName', 'platform', 'role',
+          'bleCapable', 'relayEligible', 'lastSeenAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'ownerUid', 'deviceName', 'platform', 'role',
+          'bleCapable', 'relayEligible', 'lastSeenAt'
+        ]) &&
+        isValidId(data.deviceId) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.deviceName, 1, 100) &&
+        data.platform in ['android_ble', 'web_client'] &&
+        isValidRole(data.role) &&
+        data.bleCapable is bool &&
+        data.relayEligible is bool &&
+        data.lastSeenAt is timestamp;
+    }
+
+    // ----------------------------------------------------------------
+    // /admins/{uid} — Admin privilege registry
+    // ----------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(uid);
+    }
+
+    // ----------------------------------------------------------------
+    // /users/{userId} — PII-protected user profile
+    // ----------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        isOwner(userId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().active == true &&
+        (
+          isAdmin() ||
+          (incoming().role == 'victim' && incoming().requestedRole == 'victim' && incoming().approvalStatus == 'approved') ||
+          (incoming().role == 'rescuer' && incoming().requestedRole == 'rescuer' && incoming().approvalStatus == 'approved') ||
+          (incoming().role == 'victim' && incoming().requestedRole == 'rescuer' && incoming().approvalStatus == 'pending') ||
+          (incoming().role == 'volunteer' && incoming().requestedRole == 'volunteer' && incoming().approvalStatus == 'approved')
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'approvalStatus', 'active', 'fullName', 'phone', 'bloodGroup',
+            'emergencyContact', 'availability', 'locationText', 'updatedAt'
+          ])
+        ) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().role == existing().role &&
+          incoming().requestedRole == existing().requestedRole &&
+          incoming().approvalStatus == existing().approvalStatus &&
+          incoming().active == existing().active &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'bloodGroup', 'emergencyContact',
+            'availability', 'locationText', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ----------------------------------------------------------------
+    // /users_public/{userId} — Non-PII operational directory
+    // ----------------------------------------------------------------
+    match /users_public/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidUserPublic(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().role in ['victim', 'volunteer', 'rescuer'] && incoming().approvalStatus == 'approved') ||
+          (incoming().role == 'victim' && incoming().approvalStatus == 'pending')
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserPublic(incoming()) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().updatedAt == request.time) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().approvalStatus == existing().approvalStatus &&
+          incoming().active == existing().active &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'availability', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ----------------------------------------------------------------
+    // /rescuers/{userId} — Rescuer profile & admin approval state
+    // ----------------------------------------------------------------
+    match /rescuers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isAdmin() || isApprovedRescuer() || isActiveVolunteer();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidRescuer(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().approvalStatus in ['approved', 'pending']);
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidRescuer(incoming()) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().updatedAt == request.time) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().approvalStatus == existing().approvalStatus &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'unitName', 'specialty', 'availability', 'activeAssignmentId', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ----------------------------------------------------------------
+    // /volunteers/{userId} — Volunteer profile & relay participation
+    // ----------------------------------------------------------------
+    match /volunteers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isAdmin() || isApprovedRescuer() || isActiveVolunteer();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidVolunteer(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidVolunteer(incoming()) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().updatedAt == request.time) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'region', 'availability', 'relayEnabled', 'relayedCount', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ----------------------------------------------------------------
+    // /emergencies/{emergencyId} — SOS Emergency Requests
+    // ----------------------------------------------------------------
+    match /emergencies/{emergencyId} {
+      allow get: if isSignedIn() && isValidId(emergencyId) && (
+        existing().victimUid == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer() ||
+        isActiveVolunteer()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.victimUid == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer() ||
+        isActiveVolunteer()
+      );
+
+      allow create: if isSignedIn() && isValidId(emergencyId) && isValidEmergency(incoming()) &&
+        incoming().emergencyId == emergencyId &&
+        incoming().victimUid == request.auth.uid &&
+        incoming().status == 'sos_sent' &&
+        incoming().assignedRescuerUid == '' &&
+        incoming().assignedRescuerName == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(emergencyId) && isValidEmergency(incoming()) &&
+        incoming().emergencyId == existing().emergencyId &&
+        incoming().victimUid == existing().victimUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'resolved' && (
+              (
+                isApprovedRescuer() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'assignedRescuerUid', 'assignedRescuerName', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().victimUid == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'description', 'peopleCount', 'latitude', 'longitude', 'address', 'status', 'updatedAt'
+                ]) &&
+                (incoming().status == existing().status || incoming().status == 'resolved')
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(emergencyId);
+
+      // Subcollection: /emergencies/{emergencyId}/messages/{messageId}
+      match /messages/{messageId} {
+        function parentEmergency() {
+          return get(/databases/$(database)/documents/emergencies/$(emergencyId)).data;
+        }
+
+        allow get: if isSignedIn() && isValidId(emergencyId) && isValidId(messageId) && (
+          isAdmin() ||
+          isApprovedRescuer() ||
+          isActiveVolunteer() ||
+          parentEmergency().victimUid == request.auth.uid
+        );
+
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          isApprovedRescuer() ||
+          isActiveVolunteer() ||
+          parentEmergency().victimUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() && isValidId(emergencyId) && isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          incoming().messageId == messageId &&
+          incoming().emergencyId == emergencyId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/emergencies/$(emergencyId)) &&
+          (
+            isAdmin() ||
+            isApprovedRescuer() ||
+            isActiveVolunteer() ||
+            parentEmergency().victimUid == request.auth.uid
+          );
+
+        allow update: if isSignedIn() && isValidId(emergencyId) && isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          incoming().messageId == existing().messageId &&
+          incoming().emergencyId == existing().emergencyId &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            isAdmin() ||
+            (
+              (isApprovedRescuer() || isActiveVolunteer() || parentEmergency().victimUid == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgementStatus', 'hopCount'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(emergencyId) && isValidId(messageId);
+      }
+    }
+
+    // ----------------------------------------------------------------
+    // /messages/{messageId} — Top-level synchronized message log
+    // ----------------------------------------------------------------
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        existing().senderId == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer() ||
+        isActiveVolunteer()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.senderId == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer() ||
+        isActiveVolunteer()
+      );
+
+      allow create: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
+        incoming().messageId == messageId &&
+        incoming().senderId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
+        incoming().messageId == existing().messageId &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          ((isApprovedRescuer() || isActiveVolunteer()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgementStatus', 'hopCount']))
+        );
+
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // ----------------------------------------------------------------
+    // /emergency_assignments/{assignmentId}
+    // ----------------------------------------------------------------
+    match /emergency_assignments/{assignmentId} {
+      allow get: if isSignedIn() && isValidId(assignmentId) && (
+        existing().victimUid == request.auth.uid ||
+        existing().rescuerUid == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.victimUid == request.auth.uid ||
+        resource.data.rescuerUid == request.auth.uid ||
+        isAdmin() ||
+        isApprovedRescuer()
+      );
+
+      allow create: if isSignedIn() && isValidId(assignmentId) && isValidAssignment(incoming()) &&
+        incoming().assignmentId == assignmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/emergencies/$(incoming().emergencyId)) &&
+        (isAdmin() || (isApprovedRescuer() && incoming().rescuerUid == request.auth.uid));
+
+      allow update: if isSignedIn() && isValidId(assignmentId) && isValidAssignment(incoming()) &&
+        incoming().assignmentId == existing().assignmentId &&
+        incoming().emergencyId == existing().emergencyId &&
+        incoming().rescuerUid == existing().rescuerUid &&
+        incoming().victimUid == existing().victimUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isApprovedRescuer() && existing().rescuerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(assignmentId);
+    }
+
+    // ----------------------------------------------------------------
+    // /notifications/{notificationId}
+    // ----------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().notificationId == notificationId &&
+        incoming().createdAt == request.time &&
+        (
+          incoming().recipientUid == request.auth.uid ||
+          isAdmin() ||
+          isApprovedRescuer() ||
+          isActiveVolunteer()
+        );
+
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().notificationId == existing().notificationId &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (existing().recipientUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // ----------------------------------------------------------------
+    // /device_registrations/{deviceId}
+    // ----------------------------------------------------------------
+    match /device_registrations/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId) && (
+        existing().ownerUid == request.auth.uid || isAdmin() || isApprovedRescuer()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isAdmin() || isApprovedRescuer()
+      );
+
+      allow create: if isSignedIn() && isValidId(deviceId) && isValidDeviceRegistration(incoming()) &&
+        incoming().deviceId == deviceId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().lastSeenAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(deviceId) && isValidDeviceRegistration(incoming()) &&
+        incoming().deviceId == existing().deviceId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().lastSeenAt == request.time &&
+        (isAdmin() || existing().ownerUid == request.auth.uid);
+
+      allow delete: if isSignedIn() && isValidId(deviceId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+    }
+  }
+}

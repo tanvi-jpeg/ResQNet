@@ -1,0 +1,6 @@
+{
+  "name": "ResQNet — Disaster-Resilient Emergency Communication System",
+  "description": "Hybrid online/offline emergency communication platform connecting victims, volunteers, rescuers, and administrators with Firebase sync, interactive emergency maps, BLE multi-hop relay protocol, Flask REST API, and Android Java companion.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,87 @@
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+from app import create_app
+from utils.validators import (
+    validate_sos_payload,
+    validate_message_payload,
+    is_valid_id,
+    VALID_STATUSES,
+    VALID_ROLES,
+)
+
+
+def test_health_endpoint():
+    client = create_app().test_client()
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["ok"] is True
+    assert "databaseId" in body
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("X-Frame-Options") == "DENY"
+    assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+
+def test_unauthenticated_endpoints_rejected():
+    client = create_app().test_client()
+    assert client.post("/api/sos", json={"emergencyId": "sos_1"}).status_code == 401
+    assert client.get("/api/sos/sos_1").status_code == 401
+    assert client.get("/api/messages/sos_1").status_code == 401
+    assert client.patch("/api/messages/sos_1/msg_1/ack", json={}).status_code == 401
+    assert client.get("/api/volunteers").status_code == 401
+    assert client.get("/api/admin/reports").status_code == 401
+    assert client.patch("/api/admin/users/user_1/status", json={"active": False}).status_code == 401
+
+
+def test_validators():
+    assert is_valid_id("sos_123-abc") is True
+    assert is_valid_id("../bad") is False
+    assert is_valid_id("") is False
+    assert is_valid_id("a/b") is False
+
+    expected_statuses = {
+        "sos_sent",
+        "sos_received",
+        "request_received",
+        "acknowledged",
+        "rescuer_assigned",
+        "help_on_the_way",
+        "reached_location",
+        "victim_assisted",
+        "resolved",
+        "rejected",
+    }
+    assert expected_statuses == VALID_STATUSES
+    assert VALID_ROLES == {"victim", "rescuer", "volunteer", "admin"}
+
+    assert validate_sos_payload({
+        "emergencyType": "Flood",
+        "severity": "critical",
+        "peopleCount": 3,
+        "latitude": 12.97,
+        "longitude": 77.59,
+        "description": "Water rising rapidly.",
+    }) == []
+    assert len(validate_sos_payload({"emergencyType": "Unknown", "severity": "bad"})) > 0
+    assert len(validate_sos_payload({
+        "emergencyType": "Flood",
+        "severity": "high",
+        "peopleCount": 1,
+        "latitude": 99.0,
+        "longitude": 200.0,
+        "description": "Out of bounds coordinates",
+    })) > 0
+    assert validate_message_payload({
+        "emergencyId": "sos_1",
+        "payload": "Send boat",
+        "hopCount": 1,
+        "maximumHops": 5,
+    }) == []
+    assert len(validate_message_payload({
+        "emergencyId": "../bad",
+        "payload": "",
+        "hopCount": 10,
+        "maximumHops": 5,
+    })) > 0

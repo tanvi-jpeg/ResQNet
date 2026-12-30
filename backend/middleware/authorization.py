@@ -1,0 +1,32 @@
+from functools import wraps
+from flask import g
+from config import Config
+from utils.response import error
+
+
+def is_admin_profile() -> bool:
+    profile = getattr(g, "user_profile", None) or {}
+    if profile.get("role") == "admin":
+        return True
+    if Config.ADMIN_EMAIL and g.email_verified and g.email.lower() == Config.ADMIN_EMAIL:
+        return True
+    return False
+
+
+def require_roles(*allowed_roles, require_approved=False):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            profile = getattr(g, "user_profile", None) or {}
+            role = profile.get("role")
+            if is_admin_profile():
+                return fn(*args, **kwargs)
+            if role not in allowed_roles:
+                return error("Insufficient role permissions.", 403)
+            if require_approved and profile.get("approvalStatus") == "rejected":
+                return error("This rescuer account has been restricted.", 403)
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator

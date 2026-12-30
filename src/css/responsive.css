@@ -1,0 +1,119 @@
+/* ResQNet — Responsive Breakpoints (Laptop, Tablet, Android Smartphone) */
+@media (max-width: 1080px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-main-aside {
+    grid-template-columns: 1fr;
+  }
+
+  .messages-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .welcome-grid,
+  .auth-shell,
+  .grid-2,
+  .profile-grid,
+  .victim-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-aside {
+    display: none;
+  }
+
+  .welcome-hero-card {
+    min-height: 340px;
+  }
+
+  .app-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .app-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 268px;
+    z-index: 70;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+  }
+
+  .app-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .app-topbar {
+    padding: 0 16px;
+  }
+
+  .app-content {
+    padding: 18px 16px calc(var(--bottom-nav-height) + 28px);
+  }
+
+  .mobile-bottom-nav {
+    display: grid;
+  }
+
+  .public-header {
+    padding: 0 16px;
+    gap: 12px;
+  }
+
+  .public-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .stats-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .role-grid,
+  .auth-row-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .status-timeline {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-card {
+    padding: 24px 20px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .network-toggle-label-extra {
+    display: none;
+  }
+
+  .sos-trigger-btn {
+    width: 144px;
+    height: 144px;
+  }
+
+  .toast-container {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}

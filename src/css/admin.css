@@ -1,0 +1,42 @@
+/* ResQNet — Admin Dashboard */
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.admin-tab {
+  border: 0;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.admin-tab:hover {
+  background-color: var(--bg-subtle);
+  color: var(--navy-900);
+}
+
+.admin-tab.is-active {
+  background-color: var(--navy-900);
+  color: #ffffff;
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.admin-search {
+  max-width: 320px;
+}

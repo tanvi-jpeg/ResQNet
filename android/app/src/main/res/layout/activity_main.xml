@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F3F6FA"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="ResQNet Companion"
+        android:textSize="26sp"
+        android:textStyle="bold"
+        android:textColor="#0B1F3A" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Offline BLE Multi-Hop Relay &amp; Room Persistence"
+        android:textSize="14sp"
+        android:textColor="#4A5D75" />
+
+    <TextView
+        android:id="@+id/tv_ble_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:background="#FFFFFF"
+        android:padding="16dp"
+        android:text="BLE Relay Stopped"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:textColor="#0F1D2E" />
+
+    <TextView
+        android:id="@+id/tv_service_uuid"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="monospace"
+        android:textSize="11sp"
+        android:textColor="#6E8198" />
+
+    <Button
+        android:id="@+id/btn_toggle_ble"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="24dp"
+        android:backgroundTint="#C81E2B"
+        android:text="Start BLE Relay"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold" />
+
+</LinearLayout>

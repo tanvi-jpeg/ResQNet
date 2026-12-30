@@ -1,0 +1,213 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile containing PII. Readable only by owner or administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "bloodGroup": { "type": "string", "enum": ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        "emergencyContact": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["victim", "volunteer", "rescuer", "admin"] },
+        "requestedRole": { "type": "string", "enum": ["victim", "volunteer", "rescuer", "admin"] },
+        "approvalStatus": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "active": { "type": "boolean" },
+        "availability": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "locationText": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "requestedRole", "approvalStatus", "active", "createdAt", "updatedAt"]
+    },
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Non-PII operational profile for responder coordination without exposing email or phone.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["victim", "volunteer", "rescuer", "admin"] },
+        "approvalStatus": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "availability": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "approvalStatus", "availability", "active", "updatedAt"]
+    },
+    "Rescuer": {
+      "title": "Rescuer",
+      "description": "Rescuer operational profile requiring admin approval before accepting SOS requests.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unitName": { "type": "string", "maxLength": 120 },
+        "specialty": { "type": "string", "maxLength": 100 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "availability": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "activeAssignmentId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "approvalStatus", "availability", "updatedAt"]
+    },
+    "Volunteer": {
+      "title": "Volunteer",
+      "description": "Volunteer responder profile supporting BLE relay and coordination.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 120 },
+        "availability": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "relayEnabled": { "type": "boolean" },
+        "relayedCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "availability", "relayEnabled", "relayedCount", "updatedAt"]
+    },
+    "Emergency": {
+      "title": "Emergency",
+      "description": "Emergency SOS alert record created by a victim online or synchronized from offline BLE storage.",
+      "type": "object",
+      "properties": {
+        "emergencyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "emergencyType": { "type": "string", "enum": ["Medical", "Flood", "Earthquake", "Landslide", "Fire", "Trapped", "Other"] },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "peopleCount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "address": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["sos_sent", "request_received", "rescuer_assigned", "help_on_the_way", "resolved", "rejected"] },
+        "assignedRescuerUid": { "type": "string", "maxLength": 128 },
+        "assignedRescuerName": { "type": "string", "maxLength": 120 },
+        "hopCount": { "type": "number" },
+        "maximumHops": { "type": "number" },
+        "sourceMode": { "type": "string", "enum": ["online", "offline_sync", "ble_relay"] },
+        "integrityHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emergencyId", "victimUid", "victimName", "emergencyType", "severity", "peopleCount", "description", "latitude", "longitude", "address", "status", "assignedRescuerUid", "assignedRescuerName", "hopCount", "maximumHops", "sourceMode", "integrityHash", "createdAt", "updatedAt"]
+    },
+    "EmergencyMessage": {
+      "title": "EmergencyMessage",
+      "description": "Message inside an emergency thread, preserving BLE multi-hop metadata on sync.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emergencyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["victim", "volunteer", "rescuer", "admin"] },
+        "recipientRole": { "type": "string", "enum": ["all", "victim", "volunteer", "rescuer", "admin"] },
+        "messageType": { "type": "string", "enum": ["sos", "text", "status", "ack", "relay"] },
+        "payload": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "hopCount": { "type": "number" },
+        "maximumHops": { "type": "number" },
+        "acknowledgementStatus": { "type": "string", "enum": ["pending", "queued", "relayed", "delivered", "acknowledged"] },
+        "integrityHash": { "type": "string", "maxLength": 128 },
+        "expiryTimestamp": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "emergencyId", "senderId", "senderName", "senderRole", "recipientRole", "messageType", "payload", "latitude", "longitude", "hopCount", "maximumHops", "acknowledgementStatus", "integrityHash", "expiryTimestamp", "createdAt"]
+    },
+    "EmergencyAssignment": {
+      "title": "EmergencyAssignment",
+      "description": "Assignment record linking an approved rescuer to an emergency.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emergencyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rescuerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["accepted", "en_route", "on_scene", "resolved", "rejected"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "emergencyId", "rescuerUid", "victimUid", "status", "note", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Role-targeted or user-targeted emergency notification.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emergencyId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical", "success"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "recipientUid", "emergencyId", "title", "body", "severity", "read", "createdAt"]
+    },
+    "DeviceRegistration": {
+      "title": "DeviceRegistration",
+      "description": "Registered Android BLE companion device or web relay node.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "platform": { "type": "string", "enum": ["android_ble", "web_client"] },
+        "role": { "type": "string", "enum": ["victim", "volunteer", "rescuer", "admin"] },
+        "bleCapable": { "type": "boolean" },
+        "relayEligible": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "ownerUid", "deviceName", "platform", "role", "bleCapable", "relayEligible", "lastSeenAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles with PII (restricted to owner and admin)."
+    },
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Safe non-PII operational directory for responder coordination."
+    },
+    "/rescuers/{userId}": {
+      "schema": { "$ref": "#/entities/Rescuer" },
+      "description": "Rescuer operational status and admin approval state."
+    },
+    "/volunteers/{userId}": {
+      "schema": { "$ref": "#/entities/Volunteer" },
+      "description": "Volunteer availability and BLE relay participation stats."
+    },
+    "/emergencies/{emergencyId}": {
+      "schema": { "$ref": "#/entities/Emergency" },
+      "description": "SOS emergency requests with location, severity, status, and BLE metadata."
+    },
+    "/emergencies/{emergencyId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EmergencyMessage" },
+      "description": "Emergency-scoped messages and acknowledgements."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EmergencyMessage" },
+      "description": "Top-level synchronized message log preserving BLE message IDs."
+    },
+    "/emergency_assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/EmergencyAssignment" },
+      "description": "Assignments between emergencies and approved rescuers."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped emergency notifications."
+    },
+    "/device_registrations/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceRegistration" },
+      "description": "Registered Android BLE devices and web clients."
+    }
+  }
+}

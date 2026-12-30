@@ -1,0 +1,102 @@
+/* ResQNet — Splash Screen */
+.splash-screen {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px 80px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 28%, #16335b 0%, var(--navy-900) 58%, var(--navy-950) 100%);
+  color: #ffffff;
+  text-align: center;
+}
+
+.splash-content {
+  position: relative;
+  z-index: 2;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.splash-emblem {
+  width: 96px;
+  height: 96px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(155deg, #e02836 0%, #891019 100%);
+  box-shadow: 0 18px 44px rgba(200, 30, 43, 0.36);
+}
+
+.splash-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 5vw, 3.6rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: #ffffff;
+}
+
+.splash-title span {
+  color: #ff4c59;
+}
+
+.splash-tagline {
+  font-size: 1.15rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 1.45;
+}
+
+.splash-subtitle {
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.68);
+  max-width: 380px;
+}
+
+.splash-actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.splash-progress {
+  margin-top: 16px;
+  width: 180px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.splash-progress-bar {
+  height: 100%;
+  width: 45%;
+  background: var(--crimson-500);
+  border-radius: 99px;
+  animation: splash-load 1.8s ease-in-out infinite;
+}
+
+@keyframes splash-load {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.splash-mountains {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 220px;
+  pointer-events: none;
+  z-index: 1;
+}

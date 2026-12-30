@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Splash | ResQNet — Emergency Communication System</title>
+    <meta name="description" content="ResQNet disaster-resilient emergency communication system splash screen." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/css/main.css" />
+    <link rel="stylesheet" href="/src/css/splash.css" />
+    <link rel="stylesheet" href="/src/css/responsive.css" />
+  </head>
+  <body data-page="splash">
+    <main id="app-root" class="splash-screen">
+      <div class="splash-content">
+        <div class="splash-emblem" aria-hidden="true">
+          <svg width="58" height="58" viewBox="0 0 64 64" fill="none">
+            <path d="M22 25a14 14 0 0 1 20 0M16 19a22 22 0 0 1 32 0M27 30a7 7 0 0 1 10 0" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="32" cy="31" r="3" fill="#fff"/>
+            <path d="M8 52L24 34L33 45L42 36L56 52H8Z" fill="#fff"/>
+          </svg>
+        </div>
+        <h1 class="splash-title">ResQ<span>Net</span></h1>
+        <p class="splash-tagline">Stay Connected. Stay Safe.</p>
+        <p class="splash-subtitle">Reliable emergency communication connecting victims, volunteers, and rescue teams — online and offline.</p>
+        <div class="splash-actions">
+          <a href="#/welcome" class="btn btn-primary">Continue to Welcome</a>
+          <a href="#/login" class="btn btn-outline">Sign In</a>
+        </div>
+        <div class="splash-progress" aria-hidden="true"><div class="splash-progress-bar"></div></div>
+      </div>
+      <svg class="splash-mountains" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 160 L220 90 L410 145 L680 65 L920 140 L1180 80 L1440 150 L1440 220 L0 220 Z" fill="rgba(255,255,255,0.06)"/>
+        <path d="M0 190 L280 125 L540 185 L860 110 L1160 175 L1440 120 L1440 220 L0 220 Z" fill="#071426"/>
+        <path d="M0 212 Q420 168 820 198 T1440 135 L1440 220 L0 220 Z" fill="rgba(200,30,43,0.72)"/>
+      </svg>
+    </main>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    <div id="modal-root"></div>
+    <script type="module" src="/src/js/app.js"></script>
+  </body>
+</html>

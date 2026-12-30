@@ -1,0 +1,152 @@
+/* ResQNet — Welcome / Onboarding Screen */
+.welcome-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+}
+
+.welcome-grid {
+  flex: 1;
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 40px 28px 56px;
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 48px;
+  align-items: center;
+}
+
+.welcome-hero-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  min-height: 460px;
+  background: linear-gradient(175deg, #1b365d 0%, var(--navy-900) 65%, var(--navy-950) 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 36px;
+  box-shadow: var(--shadow-lg);
+}
+
+.welcome-hero-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.welcome-hero-overlay {
+  position: relative;
+  z-index: 2;
+}
+
+.welcome-hero-overlay h1 {
+  color: #ffffff;
+  font-size: clamp(2rem, 3.6vw, 2.9rem);
+  line-height: 1.1;
+  margin-bottom: 14px;
+}
+
+.welcome-hero-overlay p {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 1rem;
+  max-width: 440px;
+  margin-bottom: 24px;
+}
+
+.slide-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.slide-dot {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  padding: 0;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.35);
+  transition: width var(--transition), background-color var(--transition);
+}
+
+.slide-dot.is-active {
+  width: 24px;
+  background: var(--crimson-500);
+}
+
+.welcome-features {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.welcome-features h2 {
+  font-size: 1.7rem;
+  color: var(--navy-900);
+}
+
+.welcome-features > p {
+  color: var(--text-secondary);
+  max-width: 48ch;
+}
+
+.capability-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.capability-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.capability-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  background-color: var(--navy-100);
+  color: var(--navy-900);
+  flex-shrink: 0;
+}
+
+.capability-icon--crimson {
+  background-color: var(--crimson-100);
+  color: var(--crimson-600);
+}
+
+.capability-icon--green {
+  background-color: var(--rescue-100);
+  color: var(--rescue-600);
+}
+
+.capability-item h3 {
+  font-size: 0.98rem;
+  margin-bottom: 2px;
+}
+
+.capability-item p {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.welcome-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.welcome-slide-note {
+  min-height: 54px;
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Welcome | ResQNet — Emergency Communication System</title>
+    <meta name="description" content="Onboarding overview for ResQNet offline and online emergency communication." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/css/main.css" />
+    <link rel="stylesheet" href="/src/css/welcome.css" />
+    <link rel="stylesheet" href="/src/css/responsive.css" />
+  </head>
+  <body data-page="welcome">
+    <div id="app-root" class="welcome-page">
+      <header class="public-header">
+        <a href="welcome.html" class="brand-mark">
+          <span class="brand-icon" aria-hidden="true"></span>
+          <span><span class="brand-resq">ResQ</span><span class="brand-net">Net</span></span>
+        </a>
+        <nav class="public-nav">
+          <a href="welcome.html">Overview</a>
+          <a href="role-selection.html">Roles</a>
+          <a href="login.html">Sign In</a>
+        </nav>
+        <a href="role-selection.html" class="btn btn-primary btn-sm">Get Started</a>
+      </header>
+      <main class="welcome-grid">
+        <section class="welcome-hero-card">
+          <div class="welcome-hero-overlay">
+            <h1>Emergency Communication Anytime, Anywhere</h1>
+            <p>Connect victims, volunteers, and rescue teams during floods, earthquakes, and landslides — even when cellular networks fail.</p>
+            <a href="role-selection.html" class="btn btn-primary">Select Role &amp; Continue</a>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    <div id="modal-root"></div>
+    <script type="module" src="/src/js/app.js"></script>
+  </body>
+</html>
