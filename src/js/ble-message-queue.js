@@ -26,19 +26,23 @@ export async function createBlePacket({
   hopCount = 0,
   maximumHops = DEFAULT_MAX_HOPS,
   ttlMs = DEFAULT_TTL_MS,
+  timestamp = Date.now(),
 }) {
-  const timestamp = Date.now();
-  const expiryTimestamp = timestamp + ttlMs;
+  const safePayload = String(payload || '').slice(0, 1000);
+  const safeLat = Number(latitude || 0);
+  const safeLng = Number(longitude || 0);
+  const safeTimestamp = Number(timestamp);
+  const expiryTimestamp = safeTimestamp + ttlMs;
   const hashInput = [
     messageId,
     emergencyId,
     senderId,
     recipientRole,
     messageType,
-    payload,
-    latitude,
-    longitude,
-    timestamp,
+    safePayload,
+    safeLat,
+    safeLng,
+    safeTimestamp,
   ].join('|');
   const integrityHash = await sha256Hex(hashInput);
 
@@ -51,10 +55,10 @@ export async function createBlePacket({
     sender_role: senderRole,
     recipient_role: recipientRole,
     message_type: messageType,
-    payload: String(payload || '').slice(0, 1000),
-    latitude: Number(latitude || 0),
-    longitude: Number(longitude || 0),
-    timestamp,
+    payload: safePayload,
+    latitude: safeLat,
+    longitude: safeLng,
+    timestamp: safeTimestamp,
     expiry_timestamp: expiryTimestamp,
     hop_count: Number(hopCount),
     maximum_hops: Math.min(20, Math.max(1, Number(maximumHops))),
@@ -72,32 +76,37 @@ export async function verifyPacketIntegrity(packet) {
     packet.sender_id,
     packet.recipient_role,
     packet.message_type,
-    packet.payload,
-    packet.latitude,
-    packet.longitude,
-    packet.timestamp,
+    String(packet.payload ?? ''),
+    Number(packet.latitude ?? 0),
+    Number(packet.longitude ?? 0),
+    Number(packet.timestamp),
   ].join('|');
   const expected = await sha256Hex(hashInput);
   return expected === packet.integrity_hash;
 }
 
-export async function enqueueRelayPacket(packet) {
+export async function enqueueRelayPacket(packet, { skipSeenCheck = false } = {}) {
   const now = Date.now();
+  if (!packet || !packet.message_id) {
+    return { queued: false, reason: 'invalid_packet' };
+  }
   if (packet.expiry_timestamp && packet.expiry_timestamp < now) {
     return { queued: false, reason: 'expired' };
   }
   if (Number(packet.hop_count) >= Number(packet.maximum_hops)) {
     return { queued: false, reason: 'max_hops_reached' };
   }
-  const seen = await hasSeenMessageId(packet.message_id);
-  if (seen) {
-    return { queued: false, reason: 'duplicate' };
+  if (!skipSeenCheck) {
+    const seen = await hasSeenMessageId(packet.message_id);
+    if (seen) {
+      return { queued: false, reason: 'duplicate' };
+    }
   }
   await markMessageIdSeen(packet.message_id, {
     emergencyId: packet.emergency_id,
     hopCount: packet.hop_count,
   });
-  await putRecord('relay_queue', packet);
+  await putRecord('relay_queue', { ...packet, id: packet.message_id });
   return { queued: true, packet };
 }
 

@@ -2,6 +2,7 @@
 import { createEmergencyDoc, createEmergencyMessage } from './firebase-service.js';
 import {
   saveOfflineEmergency,
+  saveOfflineMessage,
   getOfflineEmergencies,
   putRecord,
   getAllRecords,
@@ -63,36 +64,49 @@ export async function submitSosRequest(profile, formData) {
     longitude: emergency.longitude,
   });
 
+  const initialMessageRecord = {
+    messageId: packet.message_id,
+    emergencyId,
+    senderId: profile.uid,
+    senderName: emergency.victimName,
+    senderRole: profile.role || 'victim',
+    recipientRole: 'rescuer',
+    messageType: 'sos',
+    payload: packet.payload,
+    latitude: emergency.latitude,
+    longitude: emergency.longitude,
+    hopCount: 0,
+    maximumHops: 5,
+    acknowledgementStatus: 'queued',
+    integrityHash: packet.integrity_hash,
+    expiryTimestamp: packet.expiry_timestamp,
+    syncStatus: 'pending',
+  };
+
   if (isOnline()) {
     try {
       await createEmergencyDoc(emergency);
       await createEmergencyMessage({
-        messageId: packet.message_id,
-        emergencyId,
-        senderId: profile.uid,
-        senderName: emergency.victimName,
-        senderRole: profile.role || 'victim',
-        recipientRole: 'rescuer',
-        messageType: 'sos',
-        payload: packet.payload,
-        latitude: emergency.latitude,
-        longitude: emergency.longitude,
-        hopCount: 0,
-        maximumHops: 5,
+        ...initialMessageRecord,
         acknowledgementStatus: 'delivered',
-        integrityHash: packet.integrity_hash,
-        expiryTimestamp: packet.expiry_timestamp,
       });
       emergency.syncStatus = 'synced';
       await saveOfflineEmergency(emergency);
+      await saveOfflineMessage({
+        ...initialMessageRecord,
+        acknowledgementStatus: 'delivered',
+        syncStatus: 'synced',
+      });
       return { emergency, synced: true };
     } catch (err) {
       console.error('Online SOS dispatch failed, kept in offline queue:', err);
-      await enqueueRelayPacket(packet);
+      await saveOfflineMessage(initialMessageRecord);
+      await enqueueRelayPacket(packet, { skipSeenCheck: true });
       return { emergency, synced: false, error: err.message };
     }
   } else {
-    await enqueueRelayPacket(packet);
+    await saveOfflineMessage(initialMessageRecord);
+    await enqueueRelayPacket(packet, { skipSeenCheck: true });
     return { emergency, synced: false };
   }
 }

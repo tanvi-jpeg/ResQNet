@@ -1,0 +1,55 @@
+{
+  "protocol_version": "1.0.0",
+  "service_uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+  "message_char_uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+  "ack_char_uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+  "cccd_uuid": "00002902-0000-1000-8000-00805f9b34fb",
+  "frame_prefix": "RQ|",
+  "vectors": [
+    {
+      "name": "decimal_coords_sos",
+      "message_id": "msg_vec0000000001",
+      "emergency_id": "sos_vec0000000001",
+      "sender_id": "uid_victim_01",
+      "recipient_role": "rescuer",
+      "message_type": "sos",
+      "payload": "Flood emergency — 3 people on roof",
+      "latitude": 12.9716,
+      "longitude": 77.5946,
+      "timestamp": 1735531200000,
+      "coord_str_lat": "12.9716",
+      "coord_str_lng": "77.5946",
+      "expected_sha256": "22e74fc665dcceb3d958f796ba4c5142f34c1da93c2b0f1d053430d7eb977d46"
+    },
+    {
+      "name": "integer_coords_zero_and_whole",
+      "message_id": "msg_vec0000000002",
+      "emergency_id": "sos_vec0000000002",
+      "sender_id": "uid_victim_02",
+      "recipient_role": "all",
+      "message_type": "text",
+      "payload": "Need clean water and medical kit",
+      "latitude": 0,
+      "longitude": 13,
+      "timestamp": 1735531260000,
+      "coord_str_lat": "0",
+      "coord_str_lng": "13",
+      "expected_sha256": "8950a0d47347cf37bbf70e7ba82cc8d05240e59954bbd0623ee451d0fc9c1ca6"
+    },
+    {
+      "name": "negative_whole_and_decimal_utf8",
+      "message_id": "msg_vec0000000003",
+      "emergency_id": "sos_vec0000000003",
+      "sender_id": "uid_volunteer_01",
+      "recipient_role": "rescuer",
+      "message_type": "status",
+      "payload": "Relay active — sector café 2 ⚠️",
+      "latitude": -34,
+      "longitude": -58.3816,
+      "timestamp": 1735531320000,
+      "coord_str_lat": "-34",
+      "coord_str_lng": "-58.3816",
+      "expected_sha256": "40cdbefb2ab3975458a5c0dcedb385b7a2ce7545641edf0329f2b4241874b87e"
+    }
+  ]
+}

@@ -62,14 +62,23 @@ public class BLEScanner {
         ScanSettings settings = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build();
-        scanner.startScan(filters, settings, callback);
-        scanning = true;
+        try {
+            scanner.startScan(filters, settings, callback);
+            scanning = true;
+        } catch (SecurityException | RuntimeException ignored) {
+            scanning = false;
+        }
     }
 
     @SuppressLint("MissingPermission")
     public void stop() {
         if (!scanning || scanner == null) return;
-        scanner.stopScan(callback);
-        scanning = false;
+        try {
+            scanner.stopScan(callback);
+        } catch (SecurityException | RuntimeException ignored) {
+            // Adapter turned off or permission revoked
+        } finally {
+            scanning = false;
+        }
     }
 }

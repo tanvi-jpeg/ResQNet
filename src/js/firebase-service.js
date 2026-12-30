@@ -6,6 +6,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   query,
   where,
   orderBy,
@@ -13,15 +14,47 @@ import {
   onSnapshot,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase-config.js';
+import {
+  db,
+  auth,
+  handleFirestoreError,
+  OperationType,
+  isTransientOfflineError,
+  fetchDocumentViaRest,
+} from './firebase-config.js';
 import { generateId } from './utils.js';
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Firestore read timed out.');
+      err.code = 'unavailable';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export async function getUserProfile(uid) {
   const path = `users/${uid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
+    const snap = await withTimeout(getDoc(doc(db, 'users', uid)), 4000);
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   } catch (err) {
+    if (isTransientOfflineError(err)) {
+      try {
+        const restDoc = await fetchDocumentViaRest(path, 8000);
+        return restDoc.exists ? { id: restDoc.id, ...restDoc.data } : null;
+      } catch (restErr) {
+        if (restErr?.code === 'permission-denied') {
+          handleFirestoreError(restErr, OperationType.GET, path);
+        }
+        const offlineErr = new Error('Cloud Firestore is temporarily unreachable.');
+        offlineErr.code = 'unavailable';
+        throw offlineErr;
+      }
+    }
     handleFirestoreError(err, OperationType.GET, path);
   }
 }
@@ -621,6 +654,14 @@ export async function listAllVolunteers() {
 
 export async function adminUpdateUserRoleAndApproval(targetUid, updates) {
   const path = `users/${targetUid}`;
+  if (auth.currentUser?.uid && targetUid === auth.currentUser.uid) {
+    if (updates.active === false) {
+      throw new Error('Administrators cannot deactivate their own account.');
+    }
+    if (updates.role && updates.role !== 'admin') {
+      throw new Error('Administrators cannot modify their own role.');
+    }
+  }
   try {
     const payload = {
       updatedAt: serverTimestamp(),
@@ -643,13 +684,30 @@ export async function adminUpdateUserRoleAndApproval(targetUid, updates) {
       { merge: true }
     );
 
-    if (updates.approvalStatus && updates.role === 'rescuer') {
+    if (updates.role === 'admin') {
+      await setDoc(
+        doc(db, 'admins', targetUid),
+        {
+          uid: targetUid,
+          grantedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } else if (updates.role && updates.role !== 'admin') {
+      try {
+        await deleteDoc(doc(db, 'admins', targetUid));
+      } catch {
+        // Ignore if doc did not exist
+      }
+    }
+
+    if (updates.role === 'rescuer') {
       await setDoc(
         doc(db, 'rescuers', targetUid),
         {
           uid: targetUid,
           displayName: String(updates.displayName || 'Rescuer').slice(0, 120),
-          approvalStatus: updates.approvalStatus,
+          approvalStatus: updates.approvalStatus || 'approved',
           availability: 'available',
           updatedAt: serverTimestamp(),
         },

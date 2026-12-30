@@ -8,9 +8,41 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { auth, googleProvider } from './firebase-config.js';
+import { auth, googleProvider, isTransientOfflineError } from './firebase-config.js';
 import { getUserProfile, createUserProfileRecords } from './firebase-service.js';
 import { BOOTSTRAPPED_ADMIN_EMAIL, ROLES, getSelectedRole } from './role-management.js';
+
+const PROFILE_CACHE_PREFIX = 'resqnet_profile_cache_';
+
+function readCachedProfile(uid) {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && parsed.uid === uid ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile) {
+  if (!profile?.uid) return;
+  try {
+    localStorage.setItem(`${PROFILE_CACHE_PREFIX}${profile.uid}`, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function clearCachedProfile(uid) {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 let currentUser = null;
 let currentProfile = null;
@@ -76,10 +108,25 @@ function ensureUserProfile(user, overrides = {}) {
   if (existingPromise) return existingPromise;
 
   const task = (async () => {
-    let profile = await getUserProfile(user.uid);
+    let profile;
+    try {
+      profile = await getUserProfile(user.uid);
+    } catch (err) {
+      if (isTransientOfflineError(err)) {
+        const cached = readCachedProfile(user.uid);
+        if (cached) {
+          console.warn('Using saved profile while reconnecting to Cloud Firestore.');
+          return cached;
+        }
+      }
+      throw err;
+    }
     if (!profile) {
       await createUserProfileRecords(buildDefaultProfilePayload(user, overrides));
       profile = await getUserProfile(user.uid);
+    }
+    if (profile) {
+      writeCachedProfile(profile);
     }
     return profile;
   })().finally(() => {
@@ -120,8 +167,12 @@ export function initAuth() {
         try {
           currentProfile = await ensureUserProfile(user);
         } catch (err) {
-          console.error('Failed loading user profile:', err);
-          currentProfile = null;
+          if (isTransientOfflineError(err)) {
+            console.warn('Profile unavailable while reconnecting to Cloud Firestore.');
+          } else {
+            console.error('Failed loading user profile:', err);
+          }
+          currentProfile = readCachedProfile(user.uid);
         }
       } else {
         currentProfile = null;
@@ -149,6 +200,9 @@ export function subscribeAuth(cb) {
 export async function refreshProfile() {
   if (!currentUser) return null;
   currentProfile = await getUserProfile(currentUser.uid);
+  if (currentProfile) {
+    writeCachedProfile(currentProfile);
+  }
   notify();
   return currentProfile;
 }
@@ -235,7 +289,9 @@ export async function requestPasswordReset(email) {
 }
 
 export async function logoutUser() {
+  const prevUid = currentUser?.uid;
   await signOut(auth);
+  clearCachedProfile(prevUid);
   currentUser = null;
   currentProfile = null;
   notify();
@@ -259,7 +315,8 @@ export function friendlyAuthError(err) {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
-      return 'Unable to connect. Please check your internet connection and try again.';
+    case 'unavailable':
+      return 'Unable to connect right now. Please check your internet connection and try again.';
     case 'auth/requires-recent-login':
     case 'auth/user-token-expired':
     case 'auth/id-token-expired':

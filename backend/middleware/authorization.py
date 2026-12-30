@@ -6,6 +6,8 @@ from utils.response import error
 
 def is_admin_profile() -> bool:
     profile = getattr(g, "user_profile", None) or {}
+    if profile.get("active") is False:
+        return False
     if profile.get("role") == "admin":
         return True
     if Config.ADMIN_EMAIL and g.email_verified and g.email.lower() == Config.ADMIN_EMAIL:
@@ -18,6 +20,8 @@ def require_roles(*allowed_roles, require_approved=False):
         @wraps(fn)
         def wrapper(*args, **kwargs):
             profile = getattr(g, "user_profile", None) or {}
+            if profile.get("active") is False:
+                return error("Account is deactivated.", 403)
             role = profile.get("role")
             if is_admin_profile():
                 return fn(*args, **kwargs)

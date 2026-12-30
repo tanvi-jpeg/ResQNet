@@ -4,6 +4,9 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
@@ -59,19 +62,41 @@ const effectiveDatabaseId =
     ? firebaseConfig.firestoreDatabaseId
     : undefined;
 
-// Use explicit named databaseId when configured; omit for '(default)' to match standard Firebase Web SDK behavior.
-// Force long-polling to avoid 10-second WebChannel hangs behind buffering proxies/iframes/firewalls.
+function buildLocalCache() {
+  if (typeof window === 'undefined') {
+    return memoryLocalCache();
+  }
+  try {
+    return persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+  } catch {
+    return memoryLocalCache();
+  }
+}
+
+// Use auto-detected long polling and persistent IndexedDB cache so transient WebChannel stalls
+// don't drop signed-in users into "client is offline" errors on reload.
 let dbInstance;
 try {
   const firestoreSettings = {
-    experimentalForceLongPolling: true,
+    experimentalAutoDetectLongPolling: true,
     ignoreUndefinedProperties: true,
+    localCache: buildLocalCache(),
   };
   dbInstance = effectiveDatabaseId
     ? initializeFirestore(app, firestoreSettings, effectiveDatabaseId)
     : initializeFirestore(app, firestoreSettings);
 } catch {
-  dbInstance = effectiveDatabaseId ? getFirestore(app, effectiveDatabaseId) : getFirestore(app);
+  try {
+    const fallbackSettings = {
+      experimentalAutoDetectLongPolling: true,
+      ignoreUndefinedProperties: true,
+    };
+    dbInstance = effectiveDatabaseId
+      ? initializeFirestore(app, fallbackSettings, effectiveDatabaseId)
+      : initializeFirestore(app, fallbackSettings);
+  } catch {
+    dbInstance = effectiveDatabaseId ? getFirestore(app, effectiveDatabaseId) : getFirestore(app);
+  }
 }
 
 export const db = dbInstance;
@@ -91,6 +116,113 @@ export const OperationType = Object.freeze({
   GET: 'get',
   WRITE: 'write',
 });
+
+export function isTransientOfflineError(error) {
+  const code = String(error?.code || '').toLowerCase();
+  const msg = String(error instanceof Error ? error.message : error || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'cancelled' ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes("backend didn't respond") ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network error') ||
+    msg.includes('firestore read timed out')
+  );
+}
+
+function decodeFirestoreValue(value) {
+  if (!value || typeof value !== 'object') return null;
+  if ('stringValue' in value) return value.stringValue;
+  if ('booleanValue' in value) return Boolean(value.booleanValue);
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return Number(value.doubleValue);
+  if ('nullValue' in value) return null;
+  if ('timestampValue' in value) {
+    const ms = Date.parse(value.timestampValue);
+    return Number.isNaN(ms) ? null : { seconds: Math.floor(ms / 1000), nanoseconds: 0 };
+  }
+  if ('arrayValue' in value) {
+    return Array.isArray(value.arrayValue?.values)
+      ? value.arrayValue.values.map(decodeFirestoreValue)
+      : [];
+  }
+  if ('mapValue' in value) {
+    return decodeFirestoreFields(value.mapValue?.fields || {});
+  }
+  return null;
+}
+
+function decodeFirestoreFields(fields) {
+  const out = {};
+  if (!fields || typeof fields !== 'object') return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
+// Authenticated HTTPS REST fallback used only when Firestore's WebChannel stream stalls or reports offline.
+// Sends the user's real Firebase Auth ID token so firestore.rules are enforced identically.
+export async function fetchDocumentViaRest(docPath, timeoutMs = 8000) {
+  if (!hasValidConfig || typeof fetch !== 'function') {
+    const err = new Error('Firestore REST fallback unavailable.');
+    err.code = 'unavailable';
+    throw err;
+  }
+  const user = auth.currentUser;
+  if (!user) {
+    const err = new Error('No authenticated user for Firestore read.');
+    err.code = 'unauthenticated';
+    throw err;
+  }
+  const token = await user.getIdToken();
+  const encodedPath = String(docPath || '')
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseMeta.projectId
+  )}/databases/${encodeURIComponent(firebaseMeta.databaseId)}/documents/${encodedPath}`;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller?.signal,
+    });
+    if (res.status === 404) {
+      return { exists: false, id: encodedPath.split('/').pop() || '', data: null };
+    }
+    if (res.status === 403) {
+      const err = new Error('Missing or insufficient permissions.');
+      err.code = 'permission-denied';
+      throw err;
+    }
+    if (!res.ok) {
+      const err = new Error(`Cloud Firestore request failed (${res.status}).`);
+      err.code = 'unavailable';
+      throw err;
+    }
+    const json = await res.json();
+    const docId = String(json.name || '').split('/').pop() || '';
+    return { exists: true, id: docId, data: decodeFirestoreFields(json.fields) };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error('Firestore read timed out.');
+      timeoutErr.code = 'unavailable';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function handleFirestoreError(error, operationType, path) {
   const errInfo = {

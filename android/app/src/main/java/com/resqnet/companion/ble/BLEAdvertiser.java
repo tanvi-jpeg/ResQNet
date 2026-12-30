@@ -52,13 +52,22 @@ public class BLEAdvertiser {
                 .addServiceUuid(new ParcelUuid(BLEProtocol.SERVICE_UUID))
                 .build();
 
-        advertiser.startAdvertising(settings, data, callback);
+        try {
+            advertiser.startAdvertising(settings, data, callback);
+        } catch (SecurityException | RuntimeException ignored) {
+            advertising = false;
+        }
     }
 
     @SuppressLint("MissingPermission")
     public void stop() {
         if (!advertising || advertiser == null) return;
-        advertiser.stopAdvertising(callback);
-        advertising = false;
+        try {
+            advertiser.stopAdvertising(callback);
+        } catch (SecurityException | RuntimeException ignored) {
+            // Adapter turned off or permission revoked
+        } finally {
+            advertising = false;
+        }
     }
 }

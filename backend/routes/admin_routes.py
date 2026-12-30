@@ -1,4 +1,4 @@
-from flask import Blueprint, request
+from flask import Blueprint, g, request
 from firebase_admin import firestore
 from middleware.authentication import require_auth
 from middleware.authorization import require_roles
@@ -67,6 +67,8 @@ def approve_rescuer(uid):
 def update_user_role(uid):
     if not is_valid_id(uid):
         return error("Invalid user ID.", 400)
+    if uid == getattr(g, "uid", None):
+        return error("Administrators cannot modify their own role.", 400)
     body = request.get_json(silent=True) or {}
     role = body.get("role")
     if role not in VALID_ROLES:
@@ -102,6 +104,16 @@ def update_user_role(uid):
         "updatedAt": firestore.SERVER_TIMESTAMP,
     }, merge=True)
 
+    admin_ref = db.collection("admins").document(uid)
+    if role == "admin":
+        admin_ref.set({
+            "uid": uid,
+            "grantedBy": getattr(g, "uid", ""),
+            "grantedAt": firestore.SERVER_TIMESTAMP,
+        }, merge=True)
+    else:
+        admin_ref.delete()
+
     if role == "rescuer":
         db.collection("rescuers").document(uid).set({
             "uid": uid,
@@ -132,6 +144,8 @@ def update_user_role(uid):
 def update_user_status(uid):
     if not is_valid_id(uid):
         return error("Invalid user ID.", 400)
+    if uid == getattr(g, "uid", None):
+        return error("Administrators cannot deactivate their own account.", 400)
     body = request.get_json(silent=True) or {}
     if "active" not in body or not isinstance(body["active"], bool):
         return error("Boolean 'active' field is required.", 400)

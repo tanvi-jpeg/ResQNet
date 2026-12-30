@@ -85,3 +85,31 @@ def test_validators():
         "hopCount": 10,
         "maximumHops": 5,
     })) > 0
+
+
+def test_shared_ble_protocol_vectors():
+    import hashlib
+    import json
+
+    vectors_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+        "tests",
+        "ble-protocol-vectors.json",
+    )
+    with open(vectors_path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    for vec in data["vectors"]:
+        raw = "|".join([
+            vec["message_id"],
+            vec["emergency_id"],
+            vec["sender_id"],
+            vec["recipient_role"],
+            vec["message_type"],
+            vec["payload"],
+            vec["coord_str_lat"],
+            vec["coord_str_lng"],
+            str(vec["timestamp"]),
+        ])
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        assert digest == vec["expected_sha256"], f"Vector mismatch: {vec['name']}"
+
