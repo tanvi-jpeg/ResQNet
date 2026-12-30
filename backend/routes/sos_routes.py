@@ -22,8 +22,8 @@ def _can_access_emergency(em_data: dict) -> bool:
     if profile.get("role") == "volunteer" and profile.get("active") is not False:
         return True
     if (
-        (profile.get("role") == "rescuer" or profile.get("requestedRole") == "rescuer")
-        and profile.get("approvalStatus") != "rejected"
+        profile.get("role") == "rescuer"
+        and profile.get("approvalStatus") == "approved"
         and profile.get("active") is not False
     ):
         return True
@@ -52,9 +52,9 @@ def list_sos():
     db = get_db()
     profile = g.user_profile or {}
     col = db.collection("emergencies")
-    if is_admin_profile() or profile.get("role") == "volunteer" or (
-        (profile.get("role") == "rescuer" or profile.get("requestedRole") == "rescuer")
-        and profile.get("approvalStatus") != "rejected"
+    if is_admin_profile() or (profile.get("role") == "volunteer" and profile.get("active") is not False) or (
+        profile.get("role") == "rescuer"
+        and profile.get("approvalStatus") == "approved"
         and profile.get("active") is not False
     ):
         docs = col.order_by("createdAt", direction=firestore.Query.DESCENDING).limit(50).stream()
@@ -125,6 +125,7 @@ def update_status(emergency_id):
         "payload": log_body,
         "latitude": float(current.get("latitude", 0)),
         "longitude": float(current.get("longitude", 0)),
+        "locationStatus": current.get("locationStatus") or ("unavailable" if (float(current.get("latitude", 0)) == 0 and float(current.get("longitude", 0)) == 0) else "available"),
         "hopCount": 0,
         "maximumHops": 5,
     })

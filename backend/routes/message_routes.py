@@ -19,8 +19,8 @@ def _can_access_thread(em_data: dict) -> bool:
     if profile.get("role") == "volunteer" and profile.get("active") is not False:
         return True
     if (
-        (profile.get("role") == "rescuer" or profile.get("requestedRole") == "rescuer")
-        and profile.get("approvalStatus") != "rejected"
+        profile.get("role") == "rescuer"
+        and profile.get("approvalStatus") == "approved"
         and profile.get("active") is not False
     ):
         return True

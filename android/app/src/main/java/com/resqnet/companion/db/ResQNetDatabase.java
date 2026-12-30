@@ -1,9 +1,12 @@
 package com.resqnet.companion.db;
 
 import android.content.Context;
+import androidx.annotation.NonNull;
 import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
 @Database(
         entities = {
@@ -13,11 +16,19 @@ import androidx.room.RoomDatabase;
                 RelayQueueEntity.class,
                 AcknowledgementEntity.class
         },
-        version = 1,
+        version = 2,
         exportSchema = false
 )
 public abstract class ResQNetDatabase extends RoomDatabase {
     private static volatile ResQNetDatabase INSTANCE;
+
+    public static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE emergencies ADD COLUMN locationStatus TEXT");
+            database.execSQL("ALTER TABLE relay_queue ADD COLUMN sourceDeviceAddress TEXT");
+        }
+    };
 
     public abstract ResQNetDao dao();
 
@@ -29,7 +40,7 @@ public abstract class ResQNetDatabase extends RoomDatabase {
                             context.getApplicationContext(),
                             ResQNetDatabase.class,
                             "resqnet_offline.db"
-                    ).build();
+                    ).addMigrations(MIGRATION_1_2).build();
                 }
             }
         }

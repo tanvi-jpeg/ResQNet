@@ -10,13 +10,13 @@ volunteer_bp = Blueprint("volunteers", __name__)
 
 @volunteer_bp.get("")
 @require_auth
-@require_roles("volunteer", "rescuer", require_approved=False)
+@require_roles("volunteer", "rescuer", require_approved=True)
 def list_volunteers():
     profile = getattr(g, "user_profile", None) or {}
     role = profile.get("role")
     if not is_admin_profile():
-        if role == "rescuer" and (profile.get("approvalStatus") == "rejected" or profile.get("active", True) is False):
-            return error("This rescuer account is restricted.", 403)
+        if role == "rescuer" and (profile.get("approvalStatus") != "approved" or profile.get("active", True) is False):
+            return error("This rescuer account is awaiting approval or has been restricted.", 403)
         if role == "volunteer" and profile.get("active", True) is False:
             return error("Inactive volunteer account.", 403)
     db = get_db()
@@ -26,7 +26,7 @@ def list_volunteers():
 
 @volunteer_bp.patch("/availability")
 @require_auth
-@require_roles("volunteer", "rescuer")
+@require_roles("volunteer", "rescuer", require_approved=True)
 def update_volunteer():
     body = request.get_json(silent=True) or {}
     avail = body.get("availability", "available")

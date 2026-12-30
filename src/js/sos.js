@@ -10,7 +10,7 @@ import {
 } from './offline-storage.js';
 import { createBlePacket, enqueueRelayPacket } from './ble-message-queue.js';
 import { isOnline } from './network-status.js';
-import { validateSosInput } from './validation.js';
+import { validateSosInput, validateCoordinates } from './validation.js';
 import { generateId, sha256Hex } from './utils.js';
 
 export async function submitSosRequest(profile, formData) {
@@ -19,10 +19,15 @@ export async function submitSosRequest(profile, formData) {
     throw new Error(check.errors.join(' '));
   }
 
+  const coordCheck = validateCoordinates(formData.latitude, formData.longitude);
+  const locationStatus = coordCheck.valid ? 'available' : 'unavailable';
+  const storedLat = coordCheck.valid ? coordCheck.latitude : 0;
+  const storedLng = coordCheck.valid ? coordCheck.longitude : 0;
+
   const emergencyId = generateId('sos');
   const timestamp = Date.now();
   const integrityHash = await sha256Hex(
-    `${emergencyId}|${profile.uid}|${formData.emergencyType}|${formData.latitude}|${formData.longitude}|${timestamp}`
+    `${emergencyId}|${profile.uid}|${formData.emergencyType}|${storedLat}|${storedLng}|${timestamp}`
   );
 
   const emergency = {
@@ -33,9 +38,10 @@ export async function submitSosRequest(profile, formData) {
     severity: formData.severity,
     peopleCount: Number(formData.peopleCount || 1),
     description: String(formData.description || '').trim(),
-    latitude: Number(formData.latitude),
-    longitude: Number(formData.longitude),
-    address: String(formData.address || '').trim(),
+    latitude: storedLat,
+    longitude: storedLng,
+    locationStatus,
+    address: String(formData.address || '').trim() || (locationStatus === 'unavailable' ? 'Location unavailable' : ''),
     status: 'sos_sent',
     assignedRescuerUid: '',
     assignedRescuerName: '',
@@ -62,6 +68,7 @@ export async function submitSosRequest(profile, formData) {
     payload: `${emergency.emergencyType} SOS (${emergency.peopleCount} people): ${emergency.description || 'Immediate assistance requested.'}`,
     latitude: emergency.latitude,
     longitude: emergency.longitude,
+    locationStatus: emergency.locationStatus,
   });
 
   const initialMessageRecord = {
@@ -75,6 +82,7 @@ export async function submitSosRequest(profile, formData) {
     payload: packet.payload,
     latitude: emergency.latitude,
     longitude: emergency.longitude,
+    locationStatus: emergency.locationStatus,
     hopCount: 0,
     maximumHops: 5,
     acknowledgementStatus: 'queued',
@@ -150,6 +158,10 @@ export async function syncPendingOfflineRecords(profile) {
         payload: msg.payload,
         latitude: Number(msg.latitude || 0),
         longitude: Number(msg.longitude || 0),
+        locationStatus:
+          msg.locationStatus ||
+          msg.location_status ||
+          (Number(msg.latitude || 0) === 0 && Number(msg.longitude || 0) === 0 ? 'unavailable' : 'available'),
         hopCount: Number(msg.hopCount || msg.hop_count || 0),
         maximumHops: Number(msg.maximumHops || msg.maximum_hops || 5),
         acknowledgementStatus: 'delivered',

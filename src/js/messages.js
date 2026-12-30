@@ -238,7 +238,7 @@ export function renderMessagesView(container, { profile }) {
         (o.victimUid === profile.uid ||
           profile.role === 'admin' ||
           profile.role === 'volunteer' ||
-          profile.role === 'rescuer') &&
+          (profile.role === 'rescuer' && profile.approvalStatus === 'approved' && profile.active !== false)) &&
         !map.has(o.emergencyId)
       ) {
         map.set(o.emergencyId, o);
@@ -259,6 +259,10 @@ export function renderMessagesView(container, { profile }) {
     }
 
     const thread = threads.find((t) => t.emergencyId === selectedEmergencyId);
+    const threadLat = Number(thread?.latitude || 0);
+    const threadLng = Number(thread?.longitude || 0);
+    const threadLocStatus =
+      thread?.locationStatus || (threadLat === 0 && threadLng === 0 ? 'unavailable' : 'available');
     const packet = await createBlePacket({
       messageId: generateId('msg'),
       emergencyId: selectedEmergencyId,
@@ -268,8 +272,9 @@ export function renderMessagesView(container, { profile }) {
       recipientRole: profile.role === 'victim' ? 'rescuer' : recipientTarget,
       messageType: recipientTarget === 'all' && profile.role === 'volunteer' ? 'relay' : 'text',
       payload: check.value,
-      latitude: Number(thread?.latitude || 0),
-      longitude: Number(thread?.longitude || 0),
+      latitude: threadLat,
+      longitude: threadLng,
+      locationStatus: threadLocStatus,
     });
 
     input.value = '';
@@ -299,6 +304,7 @@ export function renderMessagesView(container, { profile }) {
           payload: check.value,
           latitude: packet.latitude,
           longitude: packet.longitude,
+          locationStatus: threadLocStatus,
           hopCount: 0,
           maximumHops: 5,
           acknowledgementStatus: 'delivered',

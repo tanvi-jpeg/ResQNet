@@ -17,6 +17,7 @@ public class EmergencyEntity {
     public String description;
     public double latitude;
     public double longitude;
+    public String locationStatus;
     public String address;
     public String status;
     public int hopCount;

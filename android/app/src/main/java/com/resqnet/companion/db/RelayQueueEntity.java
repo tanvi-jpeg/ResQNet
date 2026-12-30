@@ -16,4 +16,5 @@ public class RelayQueueEntity {
     public long expiryTimestamp;
     public String status;
     public int attempts;
+    public String sourceDeviceAddress;
 }

@@ -4,7 +4,14 @@
 // In the browser, this module detects Web Bluetooth / Android WebView bridge availability
 // and manages the local ResQNet relay protocol queue.
 
-import { verifyPacketIntegrity, enqueueRelayPacket } from './ble-message-queue.js';
+import {
+  verifyPacketIntegrity,
+  enqueueRelayPacket,
+  validatePacketForForward,
+  updateRelayPacketStatus,
+  markPacketForwarded,
+  RELAY_STATUS,
+} from './ble-message-queue.js';
 import { saveOfflineMessage, hasSeenMessageId, markMessageIdSeen } from './offline-storage.js';
 
 export const RESQNET_BLE_PROTOCOL = Object.freeze({
@@ -22,6 +29,7 @@ export const RESQNET_BLE_PROTOCOL = Object.freeze({
 const incomingListeners = new Set();
 const ackListeners = new Set();
 let transferSeq = 1;
+let activeWebPeer = null; // { device, server, messageChar, ackChar }
 
 function utf8ToBase64(str) {
   const bytes = new TextEncoder().encode(str);
@@ -138,8 +146,222 @@ export function registerBleAckHandler(cb) {
   return () => ackListeners.delete(cb);
 }
 
-// Processes a real BLE packet or ACK pushed from the Android companion bridge (window.ResQNetAndroidBLE).
-// Supports both unfragmented JSON and RQ| chunked frames matching Android BLEProtocol.java.
+export function getConnectedBlePeer() {
+  if (typeof window !== 'undefined' && window.ResQNetAndroidBLE) {
+    try {
+      const count = typeof window.ResQNetAndroidBLE.getConnectedPeerCount === 'function'
+        ? Number(window.ResQNetAndroidBLE.getConnectedPeerCount() || 0)
+        : null;
+      return {
+        connected: count === null ? true : count > 0,
+        source: 'android_bridge',
+        peerCount: count,
+      };
+    } catch {
+      return { connected: false, source: 'android_bridge', peerCount: 0 };
+    }
+  }
+  if (activeWebPeer?.device?.gatt?.connected && activeWebPeer?.messageChar) {
+    return {
+      connected: true,
+      source: 'web_bluetooth',
+      peerId: activeWebPeer.device.id || 'web_peer',
+      peerName: activeWebPeer.device.name || 'Nearby ResQNet Device',
+      peerCount: 1,
+    };
+  }
+  return { connected: false, source: null, peerCount: 0 };
+}
+
+export function disconnectWebBluetoothPeer() {
+  if (activeWebPeer?.device?.gatt?.connected) {
+    try {
+      activeWebPeer.device.gatt.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+  activeWebPeer = null;
+}
+
+/**
+ * Forwards an emergency packet over a REAL BLE transport:
+ * 1) Android WebView native BLE bridge (window.ResQNetAndroidBLE.forwardPacket / sendPacket)
+ * 2) Connected Web Bluetooth GATT message characteristic using RQ| fragmentation
+ * Never simulates success or increments hop_count unless transmission handoff succeeds.
+ */
+export async function forwardBlePacket(
+  packet,
+  { relayNodeName = 'Volunteer Relay', nodeId = '', peerOverride = null } = {}
+) {
+  const integrityOk = await verifyPacketIntegrity(packet);
+  if (!integrityOk) {
+    await updateRelayPacketStatus(packet.message_id, RELAY_STATUS.FAILED, {
+      status_reason: 'integrity_mismatch',
+    });
+    return {
+      status: RELAY_STATUS.FAILED,
+      forwarded: false,
+      reason: 'integrity_mismatch',
+      message: 'Packet integrity verification failed — forwarding blocked.',
+    };
+  }
+
+  const check = validatePacketForForward(packet, { nodeId });
+  if (!check.allowed) {
+    return {
+      status: check.reason === 'already_acknowledged' ? RELAY_STATUS.ACKNOWLEDGED : RELAY_STATUS.FAILED,
+      forwarded: false,
+      reason: check.reason,
+      message:
+        check.reason === 'max_hops_reached'
+          ? 'This message has reached its maximum hop limit and cannot be forwarded further.'
+          : check.reason === 'expired'
+            ? 'This message has expired and cannot be forwarded.'
+            : check.reason === 'duplicate_forward'
+              ? 'This device has already forwarded this message.'
+              : check.reason === 'already_acknowledged'
+                ? 'This message has already been acknowledged by a receiving device.'
+                : 'This packet cannot be forwarded.',
+    };
+  }
+
+  // Prepare next-hop payload preserving message_id, sender, emergency details, coords, timestamp & integrity hash.
+  const nextHopCount = Number(packet.hop_count || 0) + 1;
+  const outboundPacket = {
+    ...packet,
+    hop_count: nextHopCount,
+    acknowledgement_status: 'relayed',
+    last_relay_node: relayNodeName,
+  };
+  const jsonPayload = JSON.stringify(outboundPacket);
+
+  // Path 1: Native Android BLE companion bridge
+  const bridge = typeof window !== 'undefined' ? window.ResQNetAndroidBLE : null;
+  if (bridge && (typeof bridge.forwardPacket === 'function' || typeof bridge.sendPacket === 'function')) {
+    await updateRelayPacketStatus(packet.message_id, RELAY_STATUS.SENDING);
+    try {
+      const rawResult =
+        typeof bridge.forwardPacket === 'function'
+          ? await bridge.forwardPacket(jsonPayload)
+          : await bridge.sendPacket(jsonPayload);
+      let parsed = rawResult;
+      if (typeof rawResult === 'string') {
+        try {
+          parsed = JSON.parse(rawResult);
+        } catch {
+          parsed = { ok: rawResult === 'true' || rawResult === 'sent' || rawResult === 'ok' };
+        }
+      }
+      const handoffConfirmed =
+        parsed === true ||
+        (parsed && typeof parsed === 'object' && (parsed.sent === true || parsed.ok === true || parsed.handoffConfirmed === true));
+      if (!handoffConfirmed) {
+        const queued = await markPacketForwarded(packet, relayNodeName, {
+          transmissionConfirmed: false,
+          nodeId,
+        });
+        return {
+          status: RELAY_STATUS.QUEUED,
+          forwarded: false,
+          queued: true,
+          requiresPeer: true,
+          reason: parsed?.reason || 'no_peer',
+          message: 'Forwarding queued — waiting for a nearby device',
+          packet: queued.packet,
+        };
+      }
+      const forwarded = await markPacketForwarded(packet, relayNodeName, {
+        transmissionConfirmed: true,
+        nodeId,
+        peerId: parsed?.peerId || 'android_ble_peer',
+      });
+      return {
+        status: RELAY_STATUS.SENT,
+        forwarded: true,
+        transport: 'android_bridge',
+        message: 'Packet handed off to nearby BLE device — awaiting acknowledgement.',
+        packet: forwarded.packet,
+      };
+    } catch (err) {
+      await updateRelayPacketStatus(packet.message_id, RELAY_STATUS.FAILED, {
+        status_reason: 'bridge_write_error',
+      });
+      return {
+        status: RELAY_STATUS.FAILED,
+        forwarded: false,
+        reason: 'bridge_write_error',
+        message: 'Transmission to the nearby device failed. The packet remains in your queue.',
+      };
+    }
+  }
+
+  // Path 2: Connected Web Bluetooth GATT peer (only if user connected a compatible ResQNet peripheral)
+  const peer = peerOverride || activeWebPeer;
+  if (peer?.device?.gatt?.connected && peer?.messageChar) {
+    await updateRelayPacketStatus(packet.message_id, RELAY_STATUS.SENDING);
+    try {
+      const frames = fragmentBlePacket(jsonPayload, RESQNET_BLE_PROTOCOL.maxChunkBytes);
+      const encoder = new TextEncoder();
+      for (const frame of frames) {
+        const bytes = encoder.encode(frame);
+        if (typeof peer.messageChar.writeValueWithResponse === 'function') {
+          await peer.messageChar.writeValueWithResponse(bytes);
+        } else if (typeof peer.messageChar.writeValue === 'function') {
+          await peer.messageChar.writeValue(bytes);
+        } else {
+          throw new Error('GATT characteristic write unsupported');
+        }
+      }
+      const forwarded = await markPacketForwarded(packet, relayNodeName, {
+        transmissionConfirmed: true,
+        nodeId,
+        peerId: peer.device.id || 'web_bluetooth_peer',
+      });
+      return {
+        status: RELAY_STATUS.SENT,
+        forwarded: true,
+        transport: 'web_bluetooth',
+        frameCount: frames.length,
+        message: 'Packet sent to connected BLE device — awaiting acknowledgement.',
+        packet: forwarded.packet,
+      };
+    } catch (err) {
+      await updateRelayPacketStatus(packet.message_id, RELAY_STATUS.FAILED, {
+        status_reason: 'gatt_write_failed',
+      });
+      return {
+        status: RELAY_STATUS.FAILED,
+        forwarded: false,
+        reason: 'gatt_write_failed',
+        message: 'Could not transmit to the connected BLE device. Please retry when closer.',
+      };
+    }
+  }
+
+  // Path 3: Honest fallback — NO nearby peer connected (or browser lacks native BLE relay)
+  const caps = getBleCapabilities();
+  const queued = await markPacketForwarded(packet, relayNodeName, {
+    transmissionConfirmed: false,
+    nodeId,
+  });
+  return {
+    status: RELAY_STATUS.QUEUED,
+    forwarded: false,
+    queued: true,
+    requiresCompanion: !caps.hasNativeBridge && !caps.hasWebBluetooth,
+    noPeerConnected: true,
+    reason: !caps.hasNativeBridge && !caps.hasWebBluetooth ? 'requires_android_companion' : 'no_peer',
+    message:
+      !caps.hasNativeBridge && !caps.hasWebBluetooth
+        ? 'Forwarding queued — waiting for a nearby device. Native BLE forwarding requires the Android BLE companion app.'
+        : 'Forwarding queued — waiting for a nearby device',
+    packet: queued.packet,
+  };
+}
+
+// Processes a real BLE packet or ACK pushed from the Android companion bridge (window.ResQNetAndroidBLE)
+// or a connected Web Bluetooth ACK characteristic notification.
 export async function ingestIncomingBlePacket(rawPacket, sourceKey = 'android_bridge') {
   let decoded = rawPacket;
   if (typeof rawPacket === 'string') {
@@ -155,6 +377,13 @@ export async function ingestIncomingBlePacket(rawPacket, sourceKey = 'android_br
   }
 
   if (decoded && String(decoded.type || '').toLowerCase() === 'ack') {
+    const ackMsgId = decoded.message_id;
+    if (ackMsgId) {
+      await updateRelayPacketStatus(ackMsgId, RELAY_STATUS.ACKNOWLEDGED, {
+        acknowledged_at: Date.now(),
+        status_reason: 'ack_received',
+      });
+    }
     for (const cb of ackListeners) {
       try {
         cb(decoded);
@@ -201,7 +430,7 @@ export async function ingestIncomingBlePacket(rawPacket, sourceKey = 'android_br
     messageType: packet.message_type || 'text',
     hopCount: Number(packet.hop_count || 0),
     maximumHops: Number(packet.maximum_hops || 5),
-    acknowledgementStatus: 'relayed',
+    acknowledgementStatus: RELAY_STATUS.QUEUED,
     integrityHash: packet.integrity_hash,
     expiryTimestamp: packet.expiry_timestamp,
     transport: 'ble_relay',
@@ -238,22 +467,24 @@ export function getBleCapabilities() {
     supportsGattServer: hasNativeBridge,
     supportsBackgroundScan: hasNativeBridge,
     mode: hasNativeBridge
-      ? 'Ready to connect with nearby ResQNet devices'
+      ? 'Android BLE companion bridge detected — direct device forwarding available'
       : hasWebBluetooth
-      ? 'Basic nearby device detection available'
-      : 'Messages are saved offline and sent automatically when you reconnect',
+      ? 'Browser Web Bluetooth can connect to a nearby ResQNet GATT device; full background relay & advertising require the Android BLE companion app'
+      : 'This browser cannot access native BLE forwarding. Packets stay queued offline — use the Android BLE companion app for device-to-device relay',
   };
 }
 
 export async function scanWebBluetoothDevice() {
   if (typeof window !== 'undefined' && window.ResQNetAndroidBLE?.startScan) {
     window.ResQNetAndroidBLE.startScan();
-    return { ok: true, source: 'nearby_device' };
+    return { ok: true, source: 'android_bridge' };
   }
   if (typeof navigator === 'undefined' || !navigator.bluetooth) {
     return {
       ok: false,
-      reason: 'Searching for nearby devices is not available in this browser. Your messages will still be saved and sent automatically when you reconnect.',
+      requiresCompanion: true,
+      reason:
+        'Native BLE forwarding requires the Android BLE companion application. This browser cannot scan or advertise BLE emergency relays.',
     };
   }
   try {
@@ -261,15 +492,46 @@ export async function scanWebBluetoothDevice() {
       filters: [{ services: [RESQNET_BLE_PROTOCOL.serviceUuid] }],
       optionalServices: [RESQNET_BLE_PROTOCOL.serviceUuid],
     });
+    let connected = false;
+    let messageChar = null;
+    let ackChar = null;
+    try {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(RESQNET_BLE_PROTOCOL.serviceUuid);
+      messageChar = await service.getCharacteristic(RESQNET_BLE_PROTOCOL.messageCharacteristicUuid);
+      try {
+        ackChar = await service.getCharacteristic(RESQNET_BLE_PROTOCOL.ackCharacteristicUuid);
+        await ackChar.startNotifications();
+        ackChar.addEventListener('characteristicvaluechanged', (ev) => {
+          const val = ev.target?.value;
+          if (!val) return;
+          const bytes = new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
+          const text = new TextDecoder().decode(bytes);
+          ingestIncomingBlePacket(text, device.id || 'web_bluetooth');
+        });
+      } catch {
+        // ACK notifications optional if peripheral omits CCCD
+      }
+      device.addEventListener('gattserverdisconnected', () => {
+        if (activeWebPeer?.device?.id === device.id) {
+          activeWebPeer = null;
+        }
+      });
+      activeWebPeer = { device, server, messageChar, ackChar };
+      connected = true;
+    } catch {
+      activeWebPeer = null;
+    }
     return {
       ok: true,
-      source: 'nearby_device',
+      connected,
+      source: 'web_bluetooth',
       device: { id: device.id, name: device.name || 'Nearby ResQNet Device' },
     };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      reason: 'No nearby ResQNet device was selected. Please try again when closer to another device.',
+      reason: 'No nearby ResQNet device was selected. Forwarding will stay queued until a peer connects.',
     };
   }
 }

@@ -55,12 +55,16 @@ export function canAccessRoute(route, profile) {
     return profile.role !== ROLES.VOLUNTEER;
   }
   if (route === '/volunteer-dashboard') {
-    return profile.role === ROLES.VOLUNTEER || profile.role === ROLES.RESCUER || profile.role === ROLES.ADMIN;
+    return (
+      profile.role === ROLES.VOLUNTEER ||
+      (profile.role === ROLES.RESCUER && profile.approvalStatus === 'approved') ||
+      profile.role === ROLES.ADMIN
+    );
   }
   if (route === '/rescuer-dashboard') {
     return (
       profile.role === ROLES.ADMIN ||
-      profile.role === ROLES.RESCUER ||
+      (profile.role === ROLES.RESCUER && profile.approvalStatus === 'approved') ||
       profile.requestedRole === ROLES.RESCUER
     );
   }
@@ -75,7 +79,6 @@ export function isApprovedRescuer(profile) {
     profile &&
       profile.active !== false &&
       (profile.role === ROLES.ADMIN ||
-        (profile.role === ROLES.RESCUER && profile.approvalStatus !== 'rejected') ||
-        (profile.requestedRole === ROLES.RESCUER && profile.approvalStatus !== 'rejected'))
+        (profile.role === ROLES.RESCUER && profile.approvalStatus === 'approved'))
   );
 }

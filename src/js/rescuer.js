@@ -15,8 +15,8 @@ import { renderEmergencyMap, getCurrentLocation, calculateDistanceKm, formatDist
 import { isApprovedRescuer } from './role-management.js';
 import { refreshProfile } from './auth.js';
 import { isOnline } from './network-status.js';
-import { getBleCapabilities, scanWebBluetoothDevice } from './ble-service.js';
-import { getRelayQueue, markPacketForwarded } from './ble-message-queue.js';
+import { getBleCapabilities, scanWebBluetoothDevice, forwardBlePacket, registerBleAckHandler } from './ble-service.js';
+import { getRelayQueue } from './ble-message-queue.js';
 import { syncPendingOfflineRecords } from './sos.js';
 import { showToast, confirmDialog } from './notifications.js';
 
@@ -54,19 +54,28 @@ function ackStateLabel(em) {
 export function renderRescuerDashboard(container, { profile, navigate }) {
   const approved = isApprovedRescuer(profile);
   if (!approved) {
+    const isRejected = profile.approvalStatus === 'rejected';
     container.innerHTML = `
       <div class="page-heading">
         <div>
           <h1>Rescuer Operations Portal</h1>
-          <p>This Rescue Team account is currently restricted.</p>
+          <p>${isRejected ? 'Your rescuer application was rejected by an administrator.' : 'Your rescuer account is awaiting administrator approval.'}</p>
         </div>
       </div>
       <div class="card">
         <div class="notice notice--warning" style="margin-bottom:16px;">
-          <span><strong>Account Status: ${escapeHtml(statusLabel(profile.approvalStatus))}</strong> — Access to Rescue Team operations has been restricted for this account.</span>
+          <span><strong>Account Status: ${escapeHtml(statusLabel(profile.approvalStatus || 'pending'))}</strong> — ${
+            isRejected
+              ? 'Access to emergency rescue operations has been denied for this account.'
+              : 'Your rescuer account is awaiting administrator approval. You cannot view or manage emergency records until approved.'
+          }</span>
         </div>
         <p style="color:var(--text-secondary);margin-bottom:16px;">
-          If you believe this is a mistake, contact a ResQNet administrator. You can still use standard emergency safety features meanwhile.
+          ${
+            isRejected
+              ? 'If you believe this is a mistake, contact a ResQNet administrator. You can still use standard victim safety features meanwhile.'
+              : 'An administrator will review your Rescue Team request. You can refresh this page after approval or use standard emergency safety features meanwhile.'
+          }
         </p>
         <div class="action-row">
           <button type="button" class="btn btn-primary btn-sm" id="btn-rescuer-recheck">Refresh Status</button>
@@ -103,6 +112,7 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
   let allEmergencies = [];
   let volunteers = [];
   let unsub = null;
+  let unsubAck = null;
   let activeMap = null;
   let rescuerLocation = null;
   let shareLocationEnabled = false;
@@ -286,14 +296,25 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
       btn.addEventListener('click', async () => {
         const pkt = queue.find((x) => x.message_id === btn.dataset.stepHop);
         if (!pkt) return;
-        const res = await markPacketForwarded(pkt, profile.fullName || 'Rescue Team');
-        showToast(
-          res.forwarded
-            ? 'Your emergency message has been relayed successfully.'
-            : 'This message has already reached its relay limit.',
-          res.forwarded ? 'success' : 'warning'
-        );
-        renderRelayQueueTable();
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        try {
+          const res = await forwardBlePacket(pkt, {
+            relayNodeName: profile.fullName || 'Rescue Team',
+            nodeId: profile.uid || '',
+          });
+          if (res.forwarded) {
+            showToast(res.message || 'Packet handed off to nearby BLE device — awaiting acknowledgement.', 'success', 5000);
+          } else if (res.queued) {
+            showToast(res.message || 'Forwarding queued — waiting for a nearby device', 'info', 6000);
+          } else {
+            showToast(res.message || 'Forwarding failed. The packet remains in your queue.', 'warning', 6000);
+          }
+        } catch {
+          showToast('Forwarding queued — waiting for a nearby device', 'warning', 5500);
+        } finally {
+          renderRelayQueueTable();
+        }
       })
     );
   }
@@ -439,7 +460,11 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
           </div>
           <div class="rescuer-meta-item">
             <span class="rescuer-meta-label">GPS Coordinates</span>
-            <span class="rescuer-meta-val mono">${escapeHtml(formatCoords(em.latitude, em.longitude))}</span>
+            <span class="rescuer-meta-val mono">${
+              em.locationStatus === 'unavailable' || !navUrl
+                ? `<span class="status-label status-pending">Location unavailable</span>`
+                : escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))
+            }</span>
           </div>
           <div class="rescuer-meta-item">
             <span class="rescuer-meta-label">Comms / Ack</span>
@@ -466,9 +491,9 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
               : ''
           }
           ${
-            navUrl
+            navUrl && em.locationStatus !== 'unavailable'
               ? `<a href="${escapeHtml(navUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">View Location</a>`
-              : ''
+              : `<button type="button" class="btn btn-outline btn-sm" disabled title="Victim GPS coordinates unavailable">No GPS</button>`
           }
           <button type="button" class="btn btn-outline btn-sm" data-details="${escapeHtml(em.emergencyId)}">View Victim Details</button>
           <button type="button" class="btn btn-outline btn-sm" data-assign-vol="${escapeHtml(em.emergencyId)}" ${isResolved ? 'disabled' : ''}>Assign Volunteer</button>
@@ -871,7 +896,7 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
                           <span class="meta-sep">·</span>
                           <span class="status-label status-${escapeHtml(em.status)}">${escapeHtml(statusLabel(em.status))}</span>
                           <span class="meta-sep">·</span>
-                          <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude))}</span>
+                          <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))}</span>
                         </div>
                       </div>
                       <div class="action-row">
@@ -977,6 +1002,11 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
   else if (activeTab === 'volunteers') renderVolunteersTab();
   else renderHistoryTab();
 
+  unsubAck = registerBleAckHandler(() => {
+    renderRelayQueueTable();
+    showToast('A nearby device acknowledged the forwarded emergency packet.', 'success');
+  });
+
   loadVolunteers();
   if (isOnline()) {
     unsub = subscribeEmergencies(
@@ -994,5 +1024,6 @@ export function renderRescuerDashboard(container, { profile, navigate }) {
   return () => {
     destroyMap();
     if (unsub) unsub();
+    if (unsubAck) unsubAck();
   };
 }

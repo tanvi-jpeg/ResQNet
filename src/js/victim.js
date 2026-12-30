@@ -2,6 +2,7 @@
 import { escapeHtml, formatCoords, formatDateTime, statusLabel, getUserFriendlyError } from './utils.js';
 import { getCurrentLocation } from './location.js';
 import { submitSosRequest } from './sos.js';
+import { validateCoordinates } from './validation.js';
 import { subscribeEmergencies, updateEmergencyStatus } from './firebase-service.js';
 import { getOfflineEmergencies } from './offline-storage.js';
 import { isOnline } from './network-status.js';
@@ -69,7 +70,13 @@ const TIMELINE_STEPS = [
 ];
 
 export function renderVictimDashboard(container, { profile, navigate }) {
-  let currentLoc = { latitude: 0, longitude: 0, address: 'Tap Capture GPS to fetch coordinates', accuracy: null };
+  let currentLoc = {
+    latitude: null,
+    longitude: null,
+    locationStatus: 'pending',
+    address: 'Tap Capture GPS to fetch coordinates',
+    accuracy: null,
+  };
   let unsubEmergencies = null;
   let activeGuideFilter = '';
   let latestEmergencies = [];
@@ -91,9 +98,12 @@ export function renderVictimDashboard(container, { profile, navigate }) {
         <h2>Need Urgent Assistance?</h2>
         <p>Press SOS to share your location and alert nearby rescuers. If you're offline, your request is saved and sent automatically when you reconnect.</p>
         <div class="location-box" style="margin-top:18px;background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.16);color:#fff;">
-          <div style="font-size:0.78rem;color:rgba(255,255,255,0.72);">Current GPS Coordinates</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.78rem;color:rgba(255,255,255,0.72);">Current GPS Coordinates</span>
+            <span class="status-label" id="victim-loc-status" style="color:#fff;">Location pending</span>
+          </div>
           <div class="location-coords" id="victim-coords-text" style="color:#fff;">Not captured yet</div>
-          <div id="victim-address-text" style="font-size:0.82rem;color:rgba(255,255,255,0.78);">Grant location permission or enter a landmark below.</div>
+          <div id="victim-address-text" style="font-size:0.82rem;color:rgba(255,255,255,0.78);">Grant location permission, enter valid coordinates, or confirm sending without GPS.</div>
         </div>
       </div>
       <div class="sos-stage">
@@ -164,17 +174,22 @@ export function renderVictimDashboard(container, { profile, navigate }) {
           <div class="auth-row-2">
             <div class="form-field">
               <label class="form-label" for="sos-lat">Latitude</label>
-              <input id="sos-lat" class="form-input mono" type="number" step="0.000001" min="-90" max="90" value="0" required />
+              <input id="sos-lat" class="form-input mono" type="number" step="0.000001" min="-90" max="90" placeholder="Capture GPS or enter latitude" />
             </div>
             <div class="form-field">
               <label class="form-label" for="sos-lng">Longitude</label>
-              <input id="sos-lng" class="form-input mono" type="number" step="0.000001" min="-180" max="180" value="0" required />
+              <input id="sos-lng" class="form-input mono" type="number" step="0.000001" min="-180" max="180" placeholder="Capture GPS or enter longitude" />
             </div>
           </div>
 
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.86rem;color:#334155;cursor:pointer;margin-top:2px;">
+            <input type="checkbox" id="sos-allow-no-gps" style="margin-top:3px;" />
+            <span>Send SOS without GPS coordinates (location unavailable). Placeholder 0, 0 values are never sent.</span>
+          </label>
+
           <div class="action-row" style="margin-top:6px;">
             <button type="submit" class="btn btn-primary" id="btn-submit-sos">Send SOS Alert</button>
-            <button type="button" class="btn btn-outline" id="btn-sos-gps">Use Current GPS</button>
+            <button type="button" class="btn btn-outline" id="btn-sos-gps">Retry GPS Capture</button>
           </div>
         </form>
       </section>
@@ -284,9 +299,9 @@ export function renderVictimDashboard(container, { profile, navigate }) {
         </div>
         <p class="request-desc">${escapeHtml(em.description || 'No additional description provided.')}</p>
         <div class="meta-line">
-          <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude))}</span>
+          <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))}</span>
           <span class="meta-sep">·</span>
-          <span>${escapeHtml(em.address || 'Landmark pending')}</span>
+          <span>${escapeHtml(em.address || (em.locationStatus === 'unavailable' ? 'Location unavailable' : 'Landmark pending'))}</span>
           <span class="meta-sep">·</span>
           <span>${escapeHtml(em.syncStatus === 'pending' ? 'Saved offline — waiting to send' : 'Sent')}</span>
         </div>
@@ -344,27 +359,59 @@ export function renderVictimDashboard(container, { profile, navigate }) {
     renderEmergencyList(latestEmergencies);
   }
 
+  function updateLocationBadge(status) {
+    const badge = container.querySelector('#victim-loc-status');
+    if (!badge) return;
+    if (status === 'available') {
+      badge.textContent = 'Location available';
+      badge.className = 'status-label status-online';
+      badge.style.color = '#86efac';
+    } else if (status === 'unavailable') {
+      badge.textContent = 'Location unavailable';
+      badge.className = 'status-label status-offline';
+      badge.style.color = '#fca5a5';
+    } else {
+      badge.textContent = 'Location pending';
+      badge.className = 'status-label';
+      badge.style.color = '#fde68a';
+    }
+  }
+
   async function captureGps() {
     const btn = container.querySelector('#btn-capture-gps');
+    const retryBtn = container.querySelector('#btn-sos-gps');
     btn.disabled = true;
+    retryBtn.disabled = true;
     btn.textContent = 'Locating...';
+    retryBtn.textContent = 'Locating...';
+    updateLocationBadge('pending');
     const loc = await getCurrentLocation();
     btn.disabled = false;
+    retryBtn.disabled = false;
     btn.textContent = 'Capture GPS';
+    retryBtn.textContent = 'Retry GPS Capture';
     currentLoc = loc;
     if (loc.ok) {
-      container.querySelector('#victim-coords-text').textContent = `${formatCoords(loc.latitude, loc.longitude)} (±${loc.accuracy || 0}m)`;
+      updateLocationBadge('available');
+      container.querySelector('#victim-coords-text').textContent = `${formatCoords(loc.latitude, loc.longitude, 'available')} (±${loc.accuracy || 0}m)`;
       container.querySelector('#victim-address-text').textContent = loc.address;
       container.querySelector('#sos-lat').value = loc.latitude;
       container.querySelector('#sos-lng').value = loc.longitude;
+      container.querySelector('#sos-allow-no-gps').checked = false;
       if (loc.address && !container.querySelector('#sos-landmark').value) {
         container.querySelector('#sos-landmark').value = loc.address.slice(0, 240);
       }
       showToast('GPS coordinates captured.', 'success');
     } else {
-      container.querySelector('#victim-coords-text').textContent = 'GPS unavailable';
+      updateLocationBadge('unavailable');
+      container.querySelector('#victim-coords-text').textContent = 'Location unavailable';
       container.querySelector('#victim-address-text').textContent = loc.address;
-      showToast(loc.error || 'Could not access GPS. You can enter coordinates manually.', 'warning');
+      container.querySelector('#sos-lat').value = '';
+      container.querySelector('#sos-lng').value = '';
+      showToast(
+        loc.error || 'Could not access GPS. Retry GPS, enter valid coordinates, or check "Send SOS without GPS".',
+        'warning'
+      );
     }
   }
 
@@ -389,11 +436,24 @@ export function renderVictimDashboard(container, { profile, navigate }) {
 
   container.querySelector('#sos-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const rawLat = container.querySelector('#sos-lat').value.trim();
+    const rawLng = container.querySelector('#sos-lng').value.trim();
+    const allowNoGps = container.querySelector('#sos-allow-no-gps').checked;
+    const coordCheck = validateCoordinates(rawLat, rawLng);
+
+    if (!coordCheck.valid && !allowNoGps) {
+      updateLocationBadge('unavailable');
+      showToast(coordCheck.error, 'warning', 6000);
+      return;
+    }
+
     const ok = await confirmDialog({
       title: 'Broadcast Emergency SOS',
-      message: isOnline()
-        ? 'This will alert authorized rescuers with your location and details.'
-        : 'You are currently offline. Your SOS will be saved and sent automatically when you reconnect.',
+      message: !coordCheck.valid
+        ? 'Your GPS location is unavailable. Send this SOS marked as "Location unavailable"?'
+        : isOnline()
+          ? 'This will alert authorized rescuers with your location and details.'
+          : 'You are currently offline. Your SOS will be saved and sent automatically when you reconnect.',
       confirmText: 'Send SOS',
       danger: true,
     });
@@ -409,9 +469,11 @@ export function renderVictimDashboard(container, { profile, navigate }) {
         severity: container.querySelector('#sos-severity').value,
         peopleCount: Number(container.querySelector('#sos-people').value),
         description: container.querySelector('#sos-desc').value,
-        latitude: Number(container.querySelector('#sos-lat').value),
-        longitude: Number(container.querySelector('#sos-lng').value),
-        address: container.querySelector('#sos-landmark').value || currentLoc.address,
+        latitude: coordCheck.valid ? coordCheck.latitude : null,
+        longitude: coordCheck.valid ? coordCheck.longitude : null,
+        locationStatus: coordCheck.valid ? 'available' : 'unavailable',
+        allowUnavailableLocation: allowNoGps && !coordCheck.valid,
+        address: container.querySelector('#sos-landmark').value || (coordCheck.valid ? currentLoc.address : 'Location unavailable'),
       });
 
       container.querySelector('#sos-desc').value = '';

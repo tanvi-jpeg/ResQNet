@@ -24,6 +24,8 @@ def list_users():
 def approve_rescuer(uid):
     if not is_valid_id(uid):
         return error("Invalid user ID.", 400)
+    if uid == getattr(g, "uid", None):
+        return error("Administrators cannot modify their own approval status.", 400)
     body = request.get_json(silent=True) or {}
     status = body.get("approvalStatus")
     if status not in {"approved", "rejected", "pending"}:
@@ -36,6 +38,7 @@ def approve_rescuer(uid):
     if not user_snap.exists:
         return error("User not found.", 404)
     user_data = user_snap.to_dict() or {}
+    availability = user_data.get("availability", "available") if status == "approved" else "offline"
 
     user_ref.set({
         "role": role,
@@ -47,7 +50,7 @@ def approve_rescuer(uid):
         "displayName": str(user_data.get("fullName", "Rescuer"))[:120],
         "role": role,
         "approvalStatus": status,
-        "availability": user_data.get("availability", "available"),
+        "availability": availability,
         "active": bool(user_data.get("active", True)),
         "updatedAt": firestore.SERVER_TIMESTAMP,
     }, merge=True)
@@ -55,7 +58,7 @@ def approve_rescuer(uid):
         "uid": uid,
         "displayName": str(user_data.get("fullName", "Rescuer"))[:120],
         "approvalStatus": status,
-        "availability": user_data.get("availability", "available"),
+        "availability": availability,
         "updatedAt": firestore.SERVER_TIMESTAMP,
     }, merge=True)
     return ok({"uid": uid, "role": role, "approvalStatus": status}, "Rescuer status updated.")

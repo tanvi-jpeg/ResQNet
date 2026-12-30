@@ -10,6 +10,7 @@ import { showToast, confirmDialog } from './notifications.js';
 
 export function renderAdminDashboard(container, { profile, navigate }) {
   let activeTab = 'users';
+  let approvalFilter = 'pending';
   let users = [];
   let emergencies = [];
   let search = '';
@@ -18,7 +19,7 @@ export function renderAdminDashboard(container, { profile, navigate }) {
     <div class="page-heading">
       <div>
         <h1>Administration Command Console</h1>
-        <p>Oversee user accounts, manage roles, and monitor all active emergency records. Rescue teams operate independently without requiring approval.</p>
+        <p>Oversee user accounts, review and approve Rescue Team applications, manage roles, and monitor all active emergency records.</p>
       </div>
       <button type="button" class="btn btn-navy btn-sm" id="btn-admin-refresh">Refresh Data</button>
     </div>
@@ -49,7 +50,7 @@ export function renderAdminDashboard(container, { profile, navigate }) {
     <section class="card">
       <div class="admin-tabs" role="tablist">
         <button type="button" class="admin-tab is-active" data-tab="users">All Users &amp; Roles</button>
-        <button type="button" class="admin-tab" data-tab="approvals">Legacy Approvals</button>
+        <button type="button" class="admin-tab" data-tab="approvals">Rescuer Approvals</button>
         <button type="button" class="admin-tab" data-tab="emergencies">Emergency Monitoring</button>
       </div>
       <div class="admin-toolbar" style="margin-top:14px;">
@@ -77,48 +78,72 @@ export function renderAdminDashboard(container, { profile, navigate }) {
     const q = search.toLowerCase();
 
     if (activeTab === 'approvals') {
-      const pending = users.filter(
-        (u) =>
-          u.requestedRole === 'rescuer' &&
-          u.approvalStatus === 'pending' &&
-          (!q || `${u.fullName} ${u.email}`.toLowerCase().includes(q))
-      );
-      if (!pending.length) {
-        body.innerHTML = `<div class="empty-state"><h4>No pending rescuer approvals</h4><p>All rescue team applications have been reviewed.</p></div>`;
-        return;
-      }
-      body.innerHTML = `
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Applicant</th>
-                <th>Email</th>
-                <th>Phone</th>
-                <th>Requested Role</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${pending
-                .map(
-                  (u) => `
-                <tr>
-                  <td><strong>${escapeHtml(u.fullName)}</strong></td>
-                  <td>${escapeHtml(u.email)}</td>
-                  <td class="mono">${escapeHtml(u.phone || '—')}</td>
-                  <td>Rescue Team</td>
-                  <td class="action-row">
-                    <button type="button" class="btn btn-success btn-sm" data-approve="${escapeHtml(u.uid)}">Approve</button>
-                    <button type="button" class="btn btn-danger-outline btn-sm" data-deny="${escapeHtml(u.uid)}">Reject</button>
-                  </td>
-                </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
+      const applicants = users.filter((u) => {
+        const isRescuerRelated = u.requestedRole === 'rescuer' || u.role === 'rescuer';
+        if (!isRescuerRelated) return false;
+        const status = u.approvalStatus || 'pending';
+        if (approvalFilter !== 'all' && status !== approvalFilter) return false;
+        return !q || `${u.fullName} ${u.email}`.toLowerCase().includes(q);
+      });
+      const filterBar = `
+        <div class="action-row" style="margin-bottom:12px;">
+          <button type="button" class="btn btn-sm ${approvalFilter === 'pending' ? 'btn-navy' : 'btn-outline'}" data-approval-filter="pending">Pending</button>
+          <button type="button" class="btn btn-sm ${approvalFilter === 'approved' ? 'btn-navy' : 'btn-outline'}" data-approval-filter="approved">Approved</button>
+          <button type="button" class="btn btn-sm ${approvalFilter === 'rejected' ? 'btn-navy' : 'btn-outline'}" data-approval-filter="rejected">Rejected</button>
+          <button type="button" class="btn btn-sm ${approvalFilter === 'all' ? 'btn-navy' : 'btn-outline'}" data-approval-filter="all">All</button>
         </div>
       `;
+      if (!applicants.length) {
+        body.innerHTML = `${filterBar}<div class="empty-state"><h4>No ${escapeHtml(approvalFilter === 'all' ? '' : approvalFilter + ' ')}rescuer applications</h4><p>Rescue Team accounts require administrator approval before accessing emergency records.</p></div>`;
+      } else {
+        body.innerHTML = `
+          ${filterBar}
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Applicant</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${applicants
+                  .map(
+                    (u) => `
+                  <tr>
+                    <td><strong>${escapeHtml(u.fullName)}</strong></td>
+                    <td>${escapeHtml(u.email)}</td>
+                    <td class="mono">${escapeHtml(u.phone || '—')}</td>
+                    <td><span class="status-label status-${escapeHtml(u.approvalStatus || 'pending')}">${escapeHtml(statusLabel(u.approvalStatus || 'pending'))}</span></td>
+                    <td class="action-row">
+                      ${
+                        u.approvalStatus !== 'approved'
+                          ? `<button type="button" class="btn btn-success btn-sm" data-approve="${escapeHtml(u.uid)}">Approve</button>`
+                          : ''
+                      }
+                      ${
+                        u.approvalStatus !== 'rejected' && u.uid !== profile.uid
+                          ? `<button type="button" class="btn btn-danger-outline btn-sm" data-deny="${escapeHtml(u.uid)}">Reject</button>`
+                          : ''
+                      }
+                    </td>
+                  </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      body.querySelectorAll('[data-approval-filter]').forEach((btn) =>
+        btn.addEventListener('click', () => {
+          approvalFilter = btn.dataset.approvalFilter;
+          renderBody();
+        })
+      );
     } else if (activeTab === 'users') {
       const filtered = users.filter(
         (u) => !q || `${u.fullName} ${u.email} ${u.role}`.toLowerCase().includes(q)
@@ -197,7 +222,7 @@ export function renderAdminDashboard(container, { profile, navigate }) {
                 <tr>
                   <td class="mono">${escapeHtml(e.emergencyId)}</td>
                   <td><strong>${escapeHtml(e.emergencyType)}</strong><br/><span style="font-size:0.8rem;color:var(--text-secondary);">${escapeHtml(e.victimName)} · ${escapeHtml(e.severity)}</span></td>
-                  <td class="mono">${escapeHtml(formatCoords(e.latitude, e.longitude))}</td>
+                  <td class="mono">${escapeHtml(formatCoords(e.latitude, e.longitude, e.locationStatus))}</td>
                   <td><span class="status-label status-${escapeHtml(e.status)}">${escapeHtml(statusLabel(e.status))}</span></td>
                   <td>${escapeHtml(formatDateTime(e.updatedAt || e.createdAt))}</td>
                   <td class="action-row">
@@ -225,6 +250,7 @@ export function renderAdminDashboard(container, { profile, navigate }) {
             role: 'rescuer',
             approvalStatus: 'approved',
             displayName: u?.fullName,
+            syncRescuerDoc: true,
           });
           showToast(`${u?.fullName || 'Applicant'} approved as Rescue Team.`, 'success');
           await loadData();
@@ -236,9 +262,10 @@ export function renderAdminDashboard(container, { profile, navigate }) {
 
     body.querySelectorAll('[data-deny]').forEach((btn) =>
       btn.addEventListener('click', async () => {
+        const u = users.find((x) => x.uid === btn.dataset.deny);
         const ok = await confirmDialog({
           title: 'Reject Rescuer Application',
-          message: 'The user will remain a standard Victim account.',
+          message: 'The user will remain a standard Victim account and cannot access Rescue Team records.',
           confirmText: 'Reject',
           danger: true,
         });
@@ -247,6 +274,8 @@ export function renderAdminDashboard(container, { profile, navigate }) {
           await adminUpdateUserRoleAndApproval(btn.dataset.deny, {
             role: 'victim',
             approvalStatus: 'rejected',
+            displayName: u?.fullName,
+            syncRescuerDoc: true,
           });
           showToast('Application rejected.', 'info');
           await loadData();

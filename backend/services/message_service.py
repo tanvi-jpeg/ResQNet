@@ -11,6 +11,12 @@ def save_message(uid: str, profile: dict, payload: dict) -> dict:
     if snap.exists:
         return {**snap.to_dict(), "duplicatePrevented": True}
 
+    lat = float(payload.get("latitude") or 0)
+    lng = float(payload.get("longitude") or 0)
+    location_status = payload.get("locationStatus")
+    if location_status not in {"available", "unavailable", "pending"}:
+        location_status = "unavailable" if (lat == 0.0 and lng == 0.0) else "available"
+
     doc_data = {
         "messageId": msg_id,
         "emergencyId": em_id,
@@ -20,8 +26,9 @@ def save_message(uid: str, profile: dict, payload: dict) -> dict:
         "recipientRole": payload.get("recipientRole", "all"),
         "messageType": payload.get("messageType", "text"),
         "payload": str(payload["payload"]).strip()[:1000],
-        "latitude": float(payload.get("latitude", 0)),
-        "longitude": float(payload.get("longitude", 0)),
+        "latitude": lat,
+        "longitude": lng,
+        "locationStatus": location_status,
         "hopCount": int(payload.get("hopCount", 0)),
         "maximumHops": int(payload.get("maximumHops", 5)),
         "acknowledgementStatus": payload.get("acknowledgementStatus", "delivered"),

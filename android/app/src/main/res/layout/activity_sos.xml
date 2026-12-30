@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F3F6FA">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Victim Emergency SOS"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:id="@+id/tv_sos_network"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#E6EEF8"
+            android:padding="10dp"
+            android:text="Mode: checking connectivity..."
+            android:textSize="13sp"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Emergency Type"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <Spinner
+            android:id="@+id/sp_emergency_type"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Severity Level"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <Spinner
+            android:id="@+id/sp_severity"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="People in Need"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <EditText
+            android:id="@+id/et_people_count"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:inputType="number"
+            android:padding="12dp"
+            android:text="1" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Emergency Message"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <EditText
+            android:id="@+id/et_sos_message"
+            android:layout_width="match_parent"
+            android:layout_height="100dp"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:gravity="top|start"
+            android:hint="Describe injuries, hazards, or landmark..."
+            android:inputType="textMultiLine"
+            android:padding="12dp" />
+
+        <TextView
+            android:id="@+id/tv_gps_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#FFFFFF"
+            android:padding="12dp"
+            android:text="Location pending — tap Capture GPS."
+            android:textSize="13sp"
+            android:textColor="#0F1D2E" />
+
+        <Button
+            android:id="@+id/btn_capture_gps"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#1D5FB8"
+            android:text="Capture / Retry GPS"
+            android:textColor="#FFFFFF" />
+
+        <CheckBox
+            android:id="@+id/cb_allow_no_gps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Send SOS without GPS coordinates (location unavailable)"
+            android:textColor="#0F1D2E" />
+
+        <Button
+            android:id="@+id/btn_send_sos"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginTop="18dp"
+            android:backgroundTint="#C81E2B"
+            android:text="Save &amp; Queue SOS Packet"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_sos_feedback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text=""
+            android:textSize="13sp"
+            android:textColor="#0B1F3A" />
+
+    </LinearLayout>
+</ScrollView>

@@ -67,11 +67,23 @@ export function formatDateTime(value) {
   });
 }
 
-export function formatCoords(lat, lng) {
+export function hasValidCoordinates(lat, lng, locationStatus = null) {
+  if (locationStatus === 'unavailable') return false;
+  if (lat === null || lat === undefined || lng === null || lng === undefined || lat === '' || lng === '') {
+    return false;
+  }
   const nLat = Number(lat);
   const nLng = Number(lng);
-  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return 'Location unavailable';
-  return `${nLat.toFixed(5)}, ${nLng.toFixed(5)}`;
+  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
+  if (nLat < -90 || nLat > 90 || nLng < -180 || nLng > 180) return false;
+  if (nLat === 0 && nLng === 0) return false;
+  return true;
+}
+
+export function formatCoords(lat, lng, locationStatus = null) {
+  if (locationStatus === 'pending') return 'Location pending';
+  if (!hasValidCoordinates(lat, lng, locationStatus)) return 'Location unavailable';
+  return `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
 }
 
 export function statusLabel(status) {
@@ -86,7 +98,10 @@ export function statusLabel(status) {
     resolved: 'Emergency Resolved',
     rejected: 'Rejected',
     pending: 'Pending',
-    queued: 'Saved Offline',
+    queued: 'Queued',
+    sending: 'Sending',
+    sent: 'Sent',
+    failed: 'Failed',
     relayed: 'Relayed',
     delivered: 'Delivered',
     acknowledged: 'Acknowledged',
@@ -94,6 +109,7 @@ export function statusLabel(status) {
     available: 'Available',
     busy: 'Busy',
     offline: 'Offline',
+    unavailable: 'Location unavailable',
   };
   return labels[status] || String(status || 'Unknown');
 }

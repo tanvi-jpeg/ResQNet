@@ -73,6 +73,23 @@ def test_validators():
         "longitude": 200.0,
         "description": "Out of bounds coordinates",
     })) > 0
+    assert len(validate_sos_payload({
+        "emergencyType": "Flood",
+        "severity": "high",
+        "peopleCount": 1,
+        "latitude": 0,
+        "longitude": 0,
+        "description": "Placeholder zero coordinates",
+    })) > 0
+    assert validate_sos_payload({
+        "emergencyType": "Flood",
+        "severity": "high",
+        "peopleCount": 1,
+        "latitude": None,
+        "longitude": None,
+        "locationStatus": "unavailable",
+        "description": "Explicitly marked unavailable",
+    }) == []
     assert validate_message_payload({
         "emergencyId": "sos_1",
         "payload": "Send boat",
@@ -112,4 +129,38 @@ def test_shared_ble_protocol_vectors():
         ])
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         assert digest == vec["expected_sha256"], f"Vector mismatch: {vec['name']}"
+
+
+def test_pending_rescuer_denied_emergency_access():
+    from flask import g
+    from routes.sos_routes import _can_access_emergency
+    from routes.message_routes import _can_access_thread
+
+    app = create_app()
+    em = {"victimUid": "victim_owner", "emergencyId": "sos_test"}
+
+    with app.test_request_context():
+        g.uid = "pending_u1"
+        g.email = "pending@example.com"
+        g.email_verified = True
+        g.user_profile = {"role": "victim", "requestedRole": "rescuer", "approvalStatus": "pending", "active": True}
+        assert _can_access_emergency(em) is False
+        assert _can_access_thread(em) is False
+
+        g.user_profile = {"role": "rescuer", "approvalStatus": "pending", "active": True}
+        assert _can_access_emergency(em) is False
+        assert _can_access_thread(em) is False
+
+        g.user_profile = {"role": "rescuer", "approvalStatus": "rejected", "active": True}
+        assert _can_access_emergency(em) is False
+        assert _can_access_thread(em) is False
+
+        g.user_profile = {"role": "rescuer", "approvalStatus": "approved", "active": False}
+        assert _can_access_emergency(em) is False
+        assert _can_access_thread(em) is False
+
+        g.user_profile = {"role": "rescuer", "approvalStatus": "approved", "active": True}
+        assert _can_access_emergency(em) is True
+        assert _can_access_thread(em) is True
+
 

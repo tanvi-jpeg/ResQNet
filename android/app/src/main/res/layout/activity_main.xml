@@ -1,56 +1,120 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#F3F6FA"
-    android:padding="24dp">
+    android:background="#F3F6FA">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="ResQNet Companion"
-        android:textSize="26sp"
-        android:textStyle="bold"
-        android:textColor="#0B1F3A" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="Offline BLE Multi-Hop Relay &amp; Room Persistence"
-        android:textSize="14sp"
-        android:textColor="#4A5D75" />
-
-    <TextView
-        android:id="@+id/tv_ble_status"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:background="#FFFFFF"
-        android:padding="16dp"
-        android:text="BLE Relay Stopped"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        android:textColor="#0F1D2E" />
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <TextView
-        android:id="@+id/tv_service_uuid"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:fontFamily="monospace"
-        android:textSize="11sp"
-        android:textColor="#6E8198" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ResQNet Companion"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
 
-    <Button
-        android:id="@+id/btn_toggle_ble"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="24dp"
-        android:backgroundTint="#C81E2B"
-        android:text="Start BLE Relay"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Offline BLE Multi-Hop Relay &amp; Room Persistence"
+            android:textSize="14sp"
+            android:textColor="#4A5D75" />
 
-</LinearLayout>
+        <TextView
+            android:id="@+id/tv_connectivity_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#E6EEF8"
+            android:padding="12dp"
+            android:text="Network status: checking..."
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:id="@+id/tv_ble_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="#FFFFFF"
+            android:padding="16dp"
+            android:text="BLE Relay Stopped"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <TextView
+            android:id="@+id/tv_service_uuid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="#6E8198" />
+
+        <Button
+            android:id="@+id/btn_toggle_ble"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="18dp"
+            android:backgroundTint="#C81E2B"
+            android:text="Start BLE Relay"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Emergency Workflows"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <Button
+            android:id="@+id/btn_open_sos"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="#0B1F3A"
+            android:text="Send Victim SOS (GPS + BLE)"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_open_ble_comm"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#1D5FB8"
+            android:text="BLE Communication &amp; Peers"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_open_sos_status"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#1F8A4C"
+            android:text="View SOS &amp; Relay Status"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Note: This native Android app stores SOS records in local Room DB and transmits over BLE GATT. Direct Firebase Firestore sync is currently implemented in the web application."
+            android:textSize="12sp"
+            android:textColor="#4A5D75" />
+
+    </LinearLayout>
+</ScrollView>

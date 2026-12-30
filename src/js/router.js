@@ -19,6 +19,26 @@ import { renderProfileView } from './profile.js';
 
 let activeCleanup = null;
 
+const EYE_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_OFF_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+function bindPasswordToggle(btn, input) {
+  if (!btn || !input) return;
+  btn.innerHTML = EYE_ICON_SVG;
+  btn.setAttribute('aria-label', 'Show password');
+  btn.setAttribute('title', 'Show password');
+  btn.setAttribute('aria-pressed', 'false');
+  btn.addEventListener('click', () => {
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    btn.innerHTML = showing ? EYE_ICON_SVG : EYE_OFF_ICON_SVG;
+    const label = showing ? 'Show password' : 'Hide password';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+    btn.setAttribute('aria-pressed', String(!showing));
+  });
+}
+
 function parseRoute() {
   const hash = window.location.hash.replace(/^#/, '');
   if (hash) {
@@ -258,7 +278,7 @@ function renderLogin(root) {
               <label class="form-label" for="login-password">Password</label>
               <div class="password-wrap">
                 <input id="login-password" class="form-input" type="password" autocomplete="current-password" placeholder="Enter password" required />
-                <button type="button" class="password-toggle" id="toggle-login-pw" aria-label="Show password">Show</button>
+                <button type="button" class="password-toggle" id="toggle-login-pw" aria-label="Show password">${EYE_ICON_SVG}</button>
               </div>
             </div>
             <div style="text-align:right;">
@@ -275,12 +295,7 @@ function renderLogin(root) {
   `;
 
   const errEl = root.querySelector('#login-error');
-  root.querySelector('#toggle-login-pw').addEventListener('click', (e) => {
-    const pw = root.querySelector('#login-password');
-    const showing = pw.type === 'text';
-    pw.type = showing ? 'password' : 'text';
-    e.target.textContent = showing ? 'Show' : 'Hide';
-  });
+  bindPasswordToggle(root.querySelector('#toggle-login-pw'), root.querySelector('#login-password'));
 
   root.querySelector('#btn-google-login').addEventListener('click', async () => {
     errEl.classList.add('hidden');
@@ -354,7 +369,7 @@ function renderRegister(root) {
           <ul class="auth-points">
             <li>Victim accounts gain instant SOS &amp; survival guide access</li>
             <li>Volunteer accounts unlock nearby coordination &amp; message relay</li>
-            <li>Rescue team accounts get immediate access to emergency operations</li>
+            <li>Rescue team accounts require administrator approval before accessing emergency records</li>
           </ul>
         </aside>
         <section class="auth-card">
@@ -411,11 +426,17 @@ function renderRegister(root) {
             <div class="auth-row-2">
               <div class="form-field">
                 <label class="form-label" for="reg-password">Password</label>
-                <input id="reg-password" class="form-input" type="password" required placeholder="8+ chars, A-Z, 0-9" />
+                <div class="password-wrap">
+                  <input id="reg-password" class="form-input" type="password" required placeholder="8+ chars, A-Z, 0-9" />
+                  <button type="button" class="password-toggle" id="toggle-reg-pw" aria-label="Show password">${EYE_ICON_SVG}</button>
+                </div>
               </div>
               <div class="form-field">
                 <label class="form-label" for="reg-confirm">Confirm Password</label>
-                <input id="reg-confirm" class="form-input" type="password" required placeholder="Repeat password" />
+                <div class="password-wrap">
+                  <input id="reg-confirm" class="form-input" type="password" required placeholder="Repeat password" />
+                  <button type="button" class="password-toggle" id="toggle-reg-confirm-pw" aria-label="Show password">${EYE_ICON_SVG}</button>
+                </div>
               </div>
             </div>
             <div id="reg-error" class="form-error hidden"></div>
@@ -429,14 +450,21 @@ function renderRegister(root) {
   `;
 
   const errEl = root.querySelector('#reg-error');
+  bindPasswordToggle(root.querySelector('#toggle-reg-pw'), root.querySelector('#reg-password'));
+  bindPasswordToggle(root.querySelector('#toggle-reg-confirm-pw'), root.querySelector('#reg-confirm'));
   root.querySelector('#btn-google-reg').addEventListener('click', async () => {
     errEl.classList.add('hidden');
     const selected = root.querySelector('#reg-role').value;
     saveSelectedRole(selected);
     try {
       const profile = await loginWithGoogle(selected);
-      showToast(`Account ready for ${profile.fullName}.`, 'success');
-      navigate(getDashboardRouteForRole(isApprovedRescuer(profile) && profile.role !== ROLES.ADMIN ? ROLES.RESCUER : profile.role));
+      if (profile.requestedRole === ROLES.RESCUER && profile.approvalStatus === 'pending' && profile.role !== ROLES.ADMIN) {
+        showToast('Your rescuer account is awaiting administrator approval.', 'info', 6000);
+        navigate('/rescuer-dashboard');
+      } else {
+        showToast(`Account ready for ${profile.fullName}.`, 'success');
+        navigate(getDashboardRouteForRole(isApprovedRescuer(profile) && profile.role !== ROLES.ADMIN ? ROLES.RESCUER : profile.role));
+      }
     } catch (err) {
       errEl.textContent = friendlyAuthError(err);
       errEl.classList.remove('hidden');
@@ -470,8 +498,13 @@ function renderRegister(root) {
     btn.textContent = 'Creating account...';
     try {
       const profile = await registerWithEmail(payload);
-      showToast('Account created successfully.', 'success');
-      navigate(getDashboardRouteForRole(isApprovedRescuer(profile) && profile.role !== ROLES.ADMIN ? ROLES.RESCUER : profile.role));
+      if (profile.requestedRole === ROLES.RESCUER && profile.approvalStatus === 'pending' && profile.role !== ROLES.ADMIN) {
+        showToast('Your rescuer account is awaiting administrator approval.', 'info', 6000);
+        navigate('/rescuer-dashboard');
+      } else {
+        showToast('Account created successfully.', 'success');
+        navigate(getDashboardRouteForRole(isApprovedRescuer(profile) && profile.role !== ROLES.ADMIN ? ROLES.RESCUER : profile.role));
+      }
     } catch (err) {
       errEl.textContent = friendlyAuthError(err);
       errEl.classList.remove('hidden');
@@ -617,6 +650,7 @@ function renderEmergencyDetailsView(container, { profile }) {
     const isVolunteer = profile.role === ROLES.VOLUNTEER;
     const hasRescuer = Boolean(em.assignedRescuerUid);
     const hasCoords =
+      em.locationStatus !== 'unavailable' &&
       Number.isFinite(Number(em.latitude)) &&
       Number.isFinite(Number(em.longitude)) &&
       (Number(em.latitude) !== 0 || Number(em.longitude) !== 0);
@@ -704,7 +738,7 @@ function renderEmergencyDetailsView(container, { profile }) {
             <div class="profile-detail-row"><dt>Rescue Status</dt><dd>${escapeHtml(statusLabel(em.status))}</dd></div>
             <div class="profile-detail-row"><dt>People in Need</dt><dd class="tabular">${escapeHtml(em.peopleCount)}</dd></div>
             <div class="profile-detail-row"><dt>Location</dt><dd>${escapeHtml(em.address || 'Approximate sector')}</dd></div>
-            <div class="profile-detail-row"><dt>GPS Coordinates</dt><dd class="mono" style="font-size:0.78rem;">${escapeHtml(formatCoords(em.latitude, em.longitude))}</dd></div>
+            <div class="profile-detail-row"><dt>GPS Coordinates</dt><dd class="mono" style="font-size:0.78rem;">${escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))}</dd></div>
             <div class="profile-detail-row"><dt>Connection</dt><dd>${escapeHtml(em.sourceMode === 'ble_relay' ? 'Relayed' : em.sourceMode === 'offline_sync' ? 'Sent After Reconnect' : 'Online')}</dd></div>
             <div class="profile-detail-row"><dt>Relays</dt><dd class="mono">${escapeHtml(em.hopCount || 0)} / ${escapeHtml(em.maximumHops || 5)}</dd></div>
             <div class="profile-detail-row"><dt>Assigned Rescuer</dt><dd>${escapeHtml(em.assignedRescuerName || 'Unassigned')}</dd></div>

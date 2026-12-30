@@ -27,8 +27,10 @@ def require_roles(*allowed_roles, require_approved=False):
                 return fn(*args, **kwargs)
             if role not in allowed_roles:
                 return error("Insufficient role permissions.", 403)
-            if require_approved and profile.get("approvalStatus") == "rejected":
-                return error("This rescuer account has been restricted.", 403)
+            if require_approved and role == "rescuer" and profile.get("approvalStatus") != "approved":
+                return error("This rescuer account is awaiting administrator approval or has been rejected.", 403)
+            if require_approved and role != "rescuer" and profile.get("approvalStatus") == "rejected":
+                return error("This account has been restricted.", 403)
             return fn(*args, **kwargs)
 
         return wrapper

@@ -81,4 +81,8 @@ public class BLEScanner {
             scanning = false;
         }
     }
+
+    public boolean isScanning() {
+        return scanning;
+    }
 }

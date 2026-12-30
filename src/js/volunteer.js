@@ -7,8 +7,13 @@ import {
   createNotificationDoc,
 } from './firebase-service.js';
 import { getOfflineEmergencies, saveOfflineMessage } from './offline-storage.js';
-import { createBlePacket, enqueueRelayPacket, getRelayQueue, markPacketForwarded } from './ble-message-queue.js';
-import { getBleCapabilities, scanWebBluetoothDevice } from './ble-service.js';
+import { createBlePacket, enqueueRelayPacket, getRelayQueue } from './ble-message-queue.js';
+import {
+  getBleCapabilities,
+  scanWebBluetoothDevice,
+  forwardBlePacket,
+  registerBleAckHandler,
+} from './ble-service.js';
 import { calculateDistanceKm, formatDistance, getCurrentLocation, renderEmergencyMap } from './location.js';
 import { isOnline } from './network-status.js';
 import { showToast, confirmDialog } from './notifications.js';
@@ -50,6 +55,12 @@ export async function recordVolunteerAssistance(em, profile) {
   const payloadText = `Assistance provided by volunteer ${volunteerName}.`;
   const recipientRole = em.assignedRescuerUid ? 'rescuer' : 'all';
 
+  const hasValidLoc =
+    em.locationStatus !== 'unavailable' &&
+    Number.isFinite(Number(em.latitude)) &&
+    Number.isFinite(Number(em.longitude)) &&
+    !(Number(em.latitude) === 0 && Number(em.longitude) === 0);
+
   const packet = await createBlePacket({
     messageId: generateId('msg'),
     emergencyId: em.emergencyId,
@@ -59,8 +70,9 @@ export async function recordVolunteerAssistance(em, profile) {
     recipientRole,
     messageType: 'status',
     payload: payloadText,
-    latitude: Number(em.latitude || 0),
-    longitude: Number(em.longitude || 0),
+    latitude: hasValidLoc ? Number(em.latitude) : null,
+    longitude: hasValidLoc ? Number(em.longitude) : null,
+    locationStatus: hasValidLoc ? 'available' : 'unavailable',
   });
 
   const localRecord = {
@@ -88,8 +100,9 @@ export async function recordVolunteerAssistance(em, profile) {
         recipientRole,
         messageType: 'status',
         payload: payloadText,
-        latitude: Number(em.latitude || 0),
-        longitude: Number(em.longitude || 0),
+        latitude: hasValidLoc ? Number(em.latitude) : 0,
+        longitude: hasValidLoc ? Number(em.longitude) : 0,
+        locationStatus: hasValidLoc ? 'available' : 'unavailable',
         hopCount: 0,
         maximumHops: 5,
         acknowledgementStatus: 'delivered',
@@ -152,6 +165,7 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
   const bleCaps = getBleCapabilities();
 
   let unsub = null;
+  let unsubAck = null;
   let activeMap = null;
   let relayEnabled = true;
   let allEmergencies = [];
@@ -242,7 +256,7 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
           </div>
           <div class="vol-meta-item">
             <span class="vol-meta-label">GPS Coordinates</span>
-            <span class="vol-meta-val mono">${escapeHtml(formatCoords(em.latitude, em.longitude))}</span>
+            <span class="vol-meta-val mono">${escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))}</span>
           </div>
           <div class="vol-meta-item">
             <span class="vol-meta-label">Distance</span>
@@ -372,12 +386,24 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
       btn.addEventListener('click', async () => {
         const pkt = items.find((i) => i.message_id === btn.dataset.forward);
         if (!pkt) return;
-        const res = await markPacketForwarded(pkt, profile.fullName || 'Volunteer');
-        if (res.forwarded) {
-          showToast('Your emergency message has been relayed successfully.', 'success');
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        try {
+          const res = await forwardBlePacket(pkt, {
+            relayNodeName: profile.fullName || 'Volunteer',
+            nodeId: profile.uid || '',
+          });
+          if (res.forwarded) {
+            showToast(res.message || 'Packet handed off to nearby BLE device — awaiting acknowledgement.', 'success', 5000);
+          } else if (res.queued) {
+            showToast(res.message || 'Forwarding queued — waiting for a nearby device', 'info', 6000);
+          } else {
+            showToast(res.message || 'Forwarding failed. The packet remains in your queue.', 'warning', 6000);
+          }
+        } catch (err) {
+          showToast('Forwarding queued — waiting for a nearby device', 'warning', 5500);
+        } finally {
           renderQueue();
-        } else {
-          showToast('This message has already reached its relay limit.', 'warning');
         }
       })
     );
@@ -813,7 +839,7 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
               <span class="status-label status-${escapeHtml(em.status)}">${escapeHtml(statusLabel(em.status))}</span>
             </div>
             <div class="meta-line">
-              <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude))}</span>
+              <span class="mono">${escapeHtml(formatCoords(em.latitude, em.longitude, em.locationStatus))}</span>
               <span class="meta-sep">·</span>
               <span>${escapeHtml(em.address || 'Approximate sector')}</span>
             </div>
@@ -869,6 +895,11 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
   else if (activeTab === 'requests') renderRequestsTab();
   else renderNearbyTab();
 
+  unsubAck = registerBleAckHandler(() => {
+    renderQueue();
+    showToast('A nearby device acknowledged the forwarded emergency packet.', 'success');
+  });
+
   if (isOnline()) {
     unsub = subscribeEmergencies(
       profile,
@@ -885,5 +916,6 @@ export function renderVolunteerDashboard(container, { profile, navigate }) {
   return () => {
     destroyMap();
     if (unsub) unsub();
+    if (unsubAck) unsubAck();
   };
 }

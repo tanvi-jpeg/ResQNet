@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
 import androidx.annotation.Nullable;
@@ -20,6 +21,13 @@ public class BLEMessageService extends Service {
     private static final String CHANNEL_ID = "resqnet_ble_relay";
     private static final int NOTIFICATION_ID = 3201;
 
+    public class LocalBinder extends Binder {
+        public BLEMessageService getService() {
+            return BLEMessageService.this;
+        }
+    }
+
+    private final IBinder binder = new LocalBinder();
     private BLEManager bleManager;
     private boolean started = false;
 
@@ -69,7 +77,11 @@ public class BLEMessageService extends Service {
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {
-        return null;
+        return binder;
+    }
+
+    public BLEManager getBleManager() {
+        return bleManager;
     }
 
     private void startForegroundSafely(Notification notification) {

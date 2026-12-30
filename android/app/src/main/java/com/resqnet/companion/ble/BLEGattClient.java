@@ -286,4 +286,8 @@ public class BLEGattClient {
         }
         peers.clear();
     }
+
+    public java.util.List<String> getConnectedDeviceAddresses() {
+        return new java.util.ArrayList<>(peers.keySet());
+    }
 }

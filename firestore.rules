@@ -41,8 +41,15 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        (
+          isBootstrappedAdmin() &&
+          (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+            currentUserDoc().active == true)
+        ) ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          hasActiveProfile()
+        )
       );
     }
 
@@ -56,14 +63,17 @@ service cloud.firestore {
     }
 
     function isApprovedRescuer() {
-      return hasActiveProfile() && (
-        (currentUserDoc().role == 'rescuer' && currentUserDoc().approvalStatus != 'rejected') ||
-        (currentUserDoc().requestedRole == 'rescuer' && currentUserDoc().approvalStatus != 'rejected')
-      );
+      return hasActiveProfile() &&
+        currentUserDoc().role == 'rescuer' &&
+        currentUserDoc().approvalStatus == 'approved';
     }
 
     function isActiveVolunteer() {
       return hasActiveProfile() && currentUserDoc().role == 'volunteer';
+    }
+
+    function isValidLocationStatus(s) {
+      return s in ['available', 'unavailable', 'pending'];
     }
 
     function isValidOptionalString(val, maxLen) {
@@ -206,7 +216,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'emergencyId', 'victimUid', 'victimName', 'emergencyType', 'severity',
-          'peopleCount', 'description', 'latitude', 'longitude', 'address',
+          'peopleCount', 'description', 'latitude', 'longitude', 'locationStatus', 'address',
           'status', 'assignedRescuerUid', 'assignedRescuerName',
           'hopCount', 'maximumHops', 'sourceMode', 'integrityHash',
           'createdAt', 'updatedAt'
@@ -220,6 +230,11 @@ service cloud.firestore {
         isValidOptionalString(data.description, 1000) &&
         data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
         data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        (!('locationStatus' in data) || isValidLocationStatus(data.locationStatus)) &&
+        (
+          ('locationStatus' in data && data.locationStatus == 'unavailable') ||
+          !(data.latitude == 0 && data.longitude == 0)
+        ) &&
         isValidOptionalString(data.address, 240) &&
         isValidEmergencyStatus(data.status) &&
         isValidOptionalString(data.assignedRescuerUid, 128) &&
@@ -242,7 +257,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'messageId', 'emergencyId', 'senderId', 'senderName', 'senderRole',
-          'recipientRole', 'messageType', 'payload', 'latitude', 'longitude',
+          'recipientRole', 'messageType', 'payload', 'latitude', 'longitude', 'locationStatus',
           'hopCount', 'maximumHops', 'acknowledgementStatus', 'integrityHash',
           'expiryTimestamp', 'createdAt'
         ]) &&
@@ -256,6 +271,7 @@ service cloud.firestore {
         isValidBoundedString(data.payload, 1, 1000) &&
         data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
         data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        (!('locationStatus' in data) || isValidLocationStatus(data.locationStatus)) &&
         data.hopCount is number && data.hopCount >= 0 && data.hopCount <= 20 &&
         data.maximumHops is number && data.maximumHops >= 1 && data.maximumHops <= 20 &&
         data.hopCount <= data.maximumHops &&
@@ -347,7 +363,6 @@ service cloud.firestore {
         (
           isAdmin() ||
           (incoming().role == 'victim' && incoming().requestedRole == 'victim' && incoming().approvalStatus == 'approved') ||
-          (incoming().role == 'rescuer' && incoming().requestedRole == 'rescuer' && incoming().approvalStatus == 'approved') ||
           (incoming().role == 'victim' && incoming().requestedRole == 'rescuer' && incoming().approvalStatus == 'pending') ||
           (incoming().role == 'volunteer' && incoming().requestedRole == 'volunteer' && incoming().approvalStatus == 'approved')
         );
@@ -394,7 +409,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
-          (incoming().role in ['victim', 'volunteer', 'rescuer'] && incoming().approvalStatus == 'approved') ||
+          (incoming().role in ['victim', 'volunteer'] && incoming().approvalStatus == 'approved') ||
           (incoming().role == 'victim' && incoming().approvalStatus == 'pending')
         );
 
@@ -424,7 +439,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) && isValidRescuer(incoming()) &&
         incoming().uid == request.auth.uid &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || incoming().approvalStatus in ['approved', 'pending']);
+        (isAdmin() || incoming().approvalStatus == 'pending');
 
       allow update: if isSignedIn() && isValidId(userId) && isValidRescuer(incoming()) && (
         (isAdmin() && incoming().uid == existing().uid && incoming().updatedAt == request.time) ||

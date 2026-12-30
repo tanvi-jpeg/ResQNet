@@ -133,10 +133,10 @@ export async function createUserProfileRecords(payload) {
         await setDoc(rescuerRef, {
           uid,
           displayName: safeName,
-          unitName: 'Independent Rescue',
+          unitName: 'Pending Verification',
           specialty: 'General Rescue',
-          approvalStatus: 'approved',
-          availability: 'available',
+          approvalStatus: effectiveRole === 'admin' ? 'approved' : 'pending',
+          availability: 'offline',
           activeAssignmentId: '',
           updatedAt: serverTimestamp(),
         });
@@ -247,8 +247,11 @@ export async function createEmergencyDoc(emergency) {
       severity: emergency.severity,
       peopleCount: Math.min(500, Math.max(1, Number(emergency.peopleCount || 1))),
       description: String(emergency.description || '').slice(0, 1000),
-      latitude: Number(emergency.latitude),
-      longitude: Number(emergency.longitude),
+      latitude: emergency.locationStatus === 'unavailable' ? 0 : Number(emergency.latitude),
+      longitude: emergency.locationStatus === 'unavailable' ? 0 : Number(emergency.longitude),
+      locationStatus: ['available', 'unavailable', 'pending'].includes(emergency.locationStatus)
+        ? emergency.locationStatus
+        : 'available',
       address: String(emergency.address || '').slice(0, 240),
       status: 'sos_sent',
       assignedRescuerUid: '',
@@ -505,6 +508,11 @@ export async function createEmergencyMessage(msg) {
       payload: String(msg.payload).slice(0, 1000),
       latitude: Number(msg.latitude || 0),
       longitude: Number(msg.longitude || 0),
+      locationStatus: ['available', 'unavailable', 'pending'].includes(msg.locationStatus)
+        ? msg.locationStatus
+        : Number(msg.latitude || 0) === 0 && Number(msg.longitude || 0) === 0
+          ? 'unavailable'
+          : 'available',
       hopCount: Number(msg.hopCount || 0),
       maximumHops: Number(msg.maximumHops || 5),
       acknowledgementStatus: msg.acknowledgementStatus || 'delivered',
@@ -701,14 +709,14 @@ export async function adminUpdateUserRoleAndApproval(targetUid, updates) {
       }
     }
 
-    if (updates.role === 'rescuer') {
+    if (updates.role === 'rescuer' || updates.syncRescuerDoc) {
       await setDoc(
         doc(db, 'rescuers', targetUid),
         {
           uid: targetUid,
           displayName: String(updates.displayName || 'Rescuer').slice(0, 120),
-          approvalStatus: updates.approvalStatus || 'approved',
-          availability: 'available',
+          approvalStatus: updates.approvalStatus || 'pending',
+          availability: updates.approvalStatus === 'approved' ? 'available' : 'offline',
           updatedAt: serverTimestamp(),
         },
         { merge: true }

@@ -1,3 +1,4 @@
+import math
 import re
 
 ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
@@ -16,10 +17,25 @@ VALID_STATUSES = {
     "rejected",
 }
 VALID_ROLES = {"victim", "volunteer", "rescuer", "admin"}
+VALID_LOCATION_STATUSES = {"available", "unavailable", "pending"}
 
 
 def is_valid_id(value: str) -> bool:
     return isinstance(value, str) and bool(ID_RE.match(value))
+
+
+def is_valid_coordinate_pair(lat, lng) -> bool:
+    if isinstance(lat, bool) or isinstance(lng, bool):
+        return False
+    if not isinstance(lat, (int, float)) or not isinstance(lng, (int, float)):
+        return False
+    if not math.isfinite(lat) or not math.isfinite(lng):
+        return False
+    if lat < -90 or lat > 90 or lng < -180 or lng > 180:
+        return False
+    if lat == 0 and lng == 0:
+        return False
+    return True
 
 
 def validate_sos_payload(data: dict):
@@ -31,14 +47,24 @@ def validate_sos_payload(data: dict):
     if data.get("severity") not in VALID_SEVERITIES:
         errors.append("Invalid severity.")
     people = data.get("peopleCount", 1)
-    if not isinstance(people, (int, float)) or people < 1 or people > 500:
+    if isinstance(people, bool) or not isinstance(people, (int, float)) or people < 1 or people > 500:
         errors.append("peopleCount must be between 1 and 500.")
+    location_status = data.get("locationStatus")
+    if location_status is not None and location_status not in VALID_LOCATION_STATUSES:
+        errors.append("Invalid locationStatus.")
     lat = data.get("latitude")
     lng = data.get("longitude")
-    if not isinstance(lat, (int, float)) or lat < -90 or lat > 90:
-        errors.append("Invalid latitude.")
-    if not isinstance(lng, (int, float)) or lng < -180 or lng > 180:
-        errors.append("Invalid longitude.")
+    if location_status == "unavailable":
+        if lat is not None and (isinstance(lat, bool) or not isinstance(lat, (int, float)) or not math.isfinite(lat) or lat < -90 or lat > 90):
+            errors.append("Invalid latitude.")
+        if lng is not None and (isinstance(lng, bool) or not isinstance(lng, (int, float)) or not math.isfinite(lng) or lng < -180 or lng > 180):
+            errors.append("Invalid longitude.")
+    else:
+        if not is_valid_coordinate_pair(lat, lng):
+            if isinstance(lat, (int, float)) and isinstance(lng, (int, float)) and math.isfinite(lat) and math.isfinite(lng) and lat == 0 and lng == 0:
+                errors.append("Placeholder coordinates (0, 0) are not allowed unless locationStatus is 'unavailable'.")
+            else:
+                errors.append("Valid latitude and longitude coordinates are required.")
     desc = str(data.get("description", ""))
     if len(desc) > 1000:
         errors.append("description exceeds 1000 characters.")

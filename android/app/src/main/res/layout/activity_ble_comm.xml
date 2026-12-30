@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F3F6FA">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="BLE Communication"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:id="@+id/tv_ble_comm_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#FFFFFF"
+            android:padding="12dp"
+            android:text="Advertising: off · Scanning: off · Connected: 0"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#0F1D2E" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_start_adv"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#0B1F3A"
+                android:text="Start Adv"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btn_stop_adv"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:backgroundTint="#6E8198"
+                android:text="Stop Adv"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_start_scan"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#1D5FB8"
+                android:text="Start Scan"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btn_stop_scan"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:backgroundTint="#6E8198"
+                android:text="Stop Scan"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_send_queued"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#C81E2B"
+            android:text="Transmit Queued Emergency Packets"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Discovered Nearby Devices (tap to connect)"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <LinearLayout
+            android:id="@+id/ll_discovered_devices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Queued / Relayed Packets (Room DB)"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:id="@+id/tv_relay_queue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="No packets queued."
+            android:textSize="12sp"
+            android:textColor="#0F1D2E" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Transmission &amp; ACK Log"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <TextView
+            android:id="@+id/tv_ble_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="Waiting for BLE events..."
+            android:textSize="11sp"
+            android:textColor="#4A5D75" />
+
+    </LinearLayout>
+</ScrollView>

@@ -70,4 +70,8 @@ public class BLEAdvertiser {
             advertising = false;
         }
     }
+
+    public boolean isAdvertising() {
+        return advertising;
+    }
 }

@@ -12,6 +12,27 @@ import { generateId, sha256Hex } from './utils.js';
 export const DEFAULT_MAX_HOPS = 5;
 export const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
+export const RELAY_STATUS = Object.freeze({
+  PENDING: 'pending',
+  QUEUED: 'queued',
+  SENDING: 'sending',
+  SENT: 'sent',
+  ACKNOWLEDGED: 'acknowledged',
+  FAILED: 'failed',
+});
+
+function hasValidCoordPair(lat, lng) {
+  if (lat === null || lat === undefined || lng === null || lng === undefined || lat === '' || lng === '') {
+    return false;
+  }
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
+  if (nLat < -90 || nLat > 90 || nLng < -180 || nLng > 180) return false;
+  if (nLat === 0 && nLng === 0) return false;
+  return true;
+}
+
 export async function createBlePacket({
   messageId = generateId('msg'),
   emergencyId,
@@ -21,16 +42,25 @@ export async function createBlePacket({
   recipientRole = 'rescuer',
   messageType = 'text',
   payload,
-  latitude = 0,
-  longitude = 0,
+  latitude = null,
+  longitude = null,
+  locationStatus = null,
   hopCount = 0,
   maximumHops = DEFAULT_MAX_HOPS,
   ttlMs = DEFAULT_TTL_MS,
   timestamp = Date.now(),
 }) {
   const safePayload = String(payload || '').slice(0, 1000);
-  const safeLat = Number(latitude || 0);
-  const safeLng = Number(longitude || 0);
+  const hasExplicitNumeric = latitude !== null && latitude !== undefined && latitude !== '' &&
+    longitude !== null && longitude !== undefined && longitude !== '';
+  const safeLat = hasExplicitNumeric && Number.isFinite(Number(latitude)) ? Number(latitude) : 0;
+  const safeLng = hasExplicitNumeric && Number.isFinite(Number(longitude)) ? Number(longitude) : 0;
+  const derivedLocationStatus =
+    locationStatus === 'available' || locationStatus === 'unavailable' || locationStatus === 'pending'
+      ? locationStatus
+      : hasValidCoordPair(latitude, longitude)
+        ? 'available'
+        : 'unavailable';
   const safeTimestamp = Number(timestamp);
   const expiryTimestamp = safeTimestamp + ttlMs;
   const hashInput = [
@@ -58,13 +88,15 @@ export async function createBlePacket({
     payload: safePayload,
     latitude: safeLat,
     longitude: safeLng,
+    location_status: derivedLocationStatus,
     timestamp: safeTimestamp,
     expiry_timestamp: expiryTimestamp,
     hop_count: Number(hopCount),
     maximum_hops: Math.min(20, Math.max(1, Number(maximumHops))),
-    acknowledgement_status: 'queued',
+    acknowledgement_status: RELAY_STATUS.QUEUED,
     integrity_hash: integrityHash,
     retry_count: 0,
+    forwarded_by: [],
   };
 }
 
@@ -83,6 +115,31 @@ export async function verifyPacketIntegrity(packet) {
   ].join('|');
   const expected = await sha256Hex(hashInput);
   return expected === packet.integrity_hash;
+}
+
+export function validatePacketForForward(packet, { now = Date.now(), nodeId = '' } = {}) {
+  if (!packet || !packet.message_id || !packet.emergency_id || !packet.sender_id) {
+    return { allowed: false, reason: 'invalid_packet' };
+  }
+  if (packet.expiry_timestamp && Number(packet.expiry_timestamp) < now) {
+    return { allowed: false, reason: 'expired' };
+  }
+  const hopCount = Number(packet.hop_count || 0);
+  const maxHops = Number(packet.maximum_hops || DEFAULT_MAX_HOPS);
+  if (!Number.isFinite(hopCount) || !Number.isFinite(maxHops) || hopCount < 0 || maxHops < 1) {
+    return { allowed: false, reason: 'invalid_hop_bounds' };
+  }
+  if (hopCount + 1 > maxHops) {
+    return { allowed: false, reason: 'max_hops_reached' };
+  }
+  if (packet.acknowledgement_status === RELAY_STATUS.ACKNOWLEDGED) {
+    return { allowed: false, reason: 'already_acknowledged' };
+  }
+  const forwardedBy = Array.isArray(packet.forwarded_by) ? packet.forwarded_by : [];
+  if (nodeId && (forwardedBy.includes(nodeId) || packet.last_relay_node_id === nodeId)) {
+    return { allowed: false, reason: 'duplicate_forward' };
+  }
+  return { allowed: true };
 }
 
 export async function enqueueRelayPacket(packet, { skipSeenCheck = false } = {}) {
@@ -106,7 +163,11 @@ export async function enqueueRelayPacket(packet, { skipSeenCheck = false } = {})
     emergencyId: packet.emergency_id,
     hopCount: packet.hop_count,
   });
-  await putRecord('relay_queue', { ...packet, id: packet.message_id });
+  await putRecord('relay_queue', {
+    ...packet,
+    id: packet.message_id,
+    acknowledgement_status: packet.acknowledgement_status || RELAY_STATUS.QUEUED,
+  });
   return { queued: true, packet };
 }
 
@@ -128,18 +189,70 @@ export async function removeFromRelayQueue(messageId) {
   await deleteRecord('relay_queue', messageId);
 }
 
-export async function markPacketForwarded(packet, nextHopNodeName = 'Volunteer Relay') {
-  const nextHopCount = Number(packet.hop_count) + 1;
-  if (nextHopCount > Number(packet.maximum_hops)) {
-    return { forwarded: false, reason: 'max_hops_reached' };
+export async function updateRelayPacketStatus(messageId, status, extra = {}) {
+  const items = await getAllRecords('relay_queue');
+  const existing = items.find((r) => r.id === messageId || r.message_id === messageId);
+  if (!existing) return null;
+  const updated = {
+    ...existing,
+    ...extra,
+    id: existing.message_id || existing.id,
+    acknowledgement_status: status,
+    status_updated_at: Date.now(),
+  };
+  await putRecord('relay_queue', updated);
+  return updated;
+}
+
+/**
+ * Records a packet as transmitted ONLY AFTER a real BLE write or native bridge handoff succeeded.
+ * Never call this when no peer is connected or when transmission was merely simulated.
+ */
+export async function markPacketForwarded(
+  packet,
+  nextHopNodeName = 'Volunteer Relay',
+  { transmissionConfirmed = false, nodeId = '', peerId = '' } = {}
+) {
+  if (!transmissionConfirmed) {
+    const queued = {
+      ...packet,
+      id: packet.message_id || packet.id,
+      acknowledgement_status: RELAY_STATUS.QUEUED,
+      status_reason: 'waiting_for_peer',
+      status_updated_at: Date.now(),
+    };
+    await putRecord('relay_queue', queued);
+    return {
+      forwarded: false,
+      queued: true,
+      reason: 'no_transmission',
+      packet: queued,
+    };
+  }
+
+  const check = validatePacketForForward(packet, { nodeId });
+  if (!check.allowed) {
+    return { forwarded: false, reason: check.reason };
+  }
+
+  const nextHopCount = Number(packet.hop_count || 0) + 1;
+  const forwardedBy = Array.isArray(packet.forwarded_by) ? [...packet.forwarded_by] : [];
+  if (nodeId && !forwardedBy.includes(nodeId)) {
+    forwardedBy.push(nodeId);
   }
   const updated = {
     ...packet,
+    id: packet.message_id || packet.id,
     hop_count: nextHopCount,
-    acknowledgement_status: nextHopCount >= packet.maximum_hops ? 'queued' : 'relayed',
+    acknowledgement_status: RELAY_STATUS.SENT,
     last_relay_node: nextHopNodeName,
+    last_relay_node_id: nodeId || packet.last_relay_node_id || '',
+    forwarded_to_peer: peerId || '',
+    forwarded_by: forwardedBy,
     retry_count: Number(packet.retry_count || 0) + 1,
     forwarded_at: Date.now(),
+    status_reason: 'transmitted_to_peer',
+    status_updated_at: Date.now(),
   };
   await putRecord('relay_queue', updated);
   return { forwarded: true, packet: updated };

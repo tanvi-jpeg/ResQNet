@@ -135,6 +135,10 @@
   position: relative;
 }
 
+.password-wrap .form-input {
+  padding-right: 44px;
+}
+
 .password-toggle {
   position: absolute;
   right: 8px;
@@ -148,6 +152,7 @@
   color: var(--text-muted);
   display: grid;
   place-items: center;
+  cursor: pointer;
 }
 
 .password-toggle:hover {

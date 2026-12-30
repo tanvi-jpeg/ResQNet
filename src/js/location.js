@@ -9,8 +9,9 @@ export function getCurrentLocation(timeoutMs = 10000) {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       resolve({
         ok: false,
-        latitude: 0,
-        longitude: 0,
+        latitude: null,
+        longitude: null,
+        locationStatus: 'unavailable',
         accuracy: null,
         address: 'Geolocation unavailable on this browser',
         error: 'Geolocation API not supported.',
@@ -22,7 +23,27 @@ export function getCurrentLocation(timeoutMs = 10000) {
       async (pos) => {
         const latitude = Number(pos.coords.latitude.toFixed(6));
         const longitude = Number(pos.coords.longitude.toFixed(6));
-        let address = formatCoords(latitude, longitude);
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180 ||
+          (latitude === 0 && longitude === 0)
+        ) {
+          resolve({
+            ok: false,
+            latitude: null,
+            longitude: null,
+            locationStatus: 'unavailable',
+            accuracy: null,
+            address: 'GPS returned an invalid location fix',
+            error: 'Invalid GPS fix received (placeholder 0,0 or out of range).',
+          });
+          return;
+        }
+        let address = formatCoords(latitude, longitude, 'available');
         if (isOnline()) {
           const rev = await reverseGeocode(latitude, longitude);
           if (rev) address = rev;
@@ -31,6 +52,7 @@ export function getCurrentLocation(timeoutMs = 10000) {
           ok: true,
           latitude,
           longitude,
+          locationStatus: 'available',
           accuracy: Math.round(pos.coords.accuracy || 0),
           address,
           timestamp: pos.timestamp,
@@ -39,8 +61,9 @@ export function getCurrentLocation(timeoutMs = 10000) {
       (err) => {
         resolve({
           ok: false,
-          latitude: 0,
-          longitude: 0,
+          latitude: null,
+          longitude: null,
+          locationStatus: 'unavailable',
           accuracy: null,
           address: 'Location permission denied or unavailable',
           error: err.message,

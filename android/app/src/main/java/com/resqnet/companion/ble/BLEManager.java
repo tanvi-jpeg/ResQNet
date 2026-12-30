@@ -15,6 +15,15 @@ import org.json.JSONObject;
 public class BLEManager {
     private static final long RETRY_DELAY_MS = 2500L;
 
+    public interface UiListener {
+        void onLog(String message);
+        void onPeerDiscovered(BluetoothDevice device, int rssi);
+        void onPeerConnected(BluetoothDevice device);
+        void onPeerDisconnected(BluetoothDevice device);
+        void onMessageAccepted(MessageEntity entity);
+        void onAckReceived(String messageId, String status);
+    }
+
     private final Context appContext;
     private final BLEDeviceManager deviceManager = new BLEDeviceManager();
     private final BLEConnectionManager connectionManager = new BLEConnectionManager();
@@ -24,6 +33,7 @@ public class BLEManager {
     private final BLEGattServer gattServer;
     private final BLEGattClient gattClient;
     private final BLEMessageHandler messageHandler;
+    private volatile UiListener uiListener;
     private String localRole = "victim";
     private boolean running = false;
 
@@ -37,12 +47,18 @@ public class BLEManager {
             public void onConnected(BluetoothDevice device) {
                 connectionManager.markConnected(device);
                 deviceManager.recordDevice(device);
+                notifyUiLog("Connected to peer: " + device.getAddress());
+                UiListener cb = uiListener;
+                if (cb != null) mainHandler.post(() -> cb.onPeerConnected(device));
                 // Automatically forward queued offline packets when a new relay/rescuer connects
                 messageHandler.drainPendingRelayQueue(device.getAddress());
             }
 
             @Override
             public void onDisconnected(BluetoothDevice device) {
+                notifyUiLog("Disconnected from peer: " + device.getAddress());
+                UiListener cb = uiListener;
+                if (cb != null) mainHandler.post(() -> cb.onPeerDisconnected(device));
                 if (running && connectionManager.markDisconnectedAndShouldRetry(device)) {
                     mainHandler.postDelayed(() -> {
                         if (running && hasConnectPermission(appContext)) {
@@ -54,6 +70,9 @@ public class BLEManager {
 
             @Override
             public void onWriteComplete(BluetoothDevice device, String messageId, boolean success) {
+                notifyUiLog(success
+                        ? "Packet written to " + device.getAddress() + " (" + messageId + ")"
+                        : "Write failed for " + device.getAddress() + " (" + messageId + ")");
                 messageHandler.recordWriteResult(messageId, success);
             }
 
@@ -75,21 +94,25 @@ public class BLEManager {
             @Override
             public void onNodeDiscovered(BluetoothDevice device, int rssi) {
                 deviceManager.recordDevice(device);
-                if (!connectionManager.isConnected(device.getAddress()) && hasConnectPermission(appContext)) {
+                UiListener cb = uiListener;
+                if (cb != null) mainHandler.post(() -> cb.onPeerDiscovered(device, rssi));
+                if (running && !connectionManager.isConnected(device.getAddress()) && hasConnectPermission(appContext)) {
                     gattClient.connect(device);
                 }
             }
 
             @Override
             public void onScanError(int errorCode) {
-                // Handled gracefully without crashing
+                notifyUiLog("BLE scan error code: " + errorCode);
             }
         });
 
         this.messageHandler = new BLEMessageHandler(db, new BLEMessageHandler.RelayListener() {
             @Override
             public void onMessageAccepted(MessageEntity entity) {
-                // UI / notification bridge hook
+                notifyUiLog("Accepted packet " + entity.messageId + " (hops=" + entity.hopCount + ")");
+                UiListener cb = uiListener;
+                if (cb != null) mainHandler.post(() -> cb.onMessageAccepted(entity));
             }
 
             @Override
@@ -97,7 +120,10 @@ public class BLEManager {
                 String messageId = extractMessageId(nextPacketJson);
                 int sent = gattClient.writePacketToAllExcept(nextPacketJson, messageId, excludeDeviceAddress);
                 if (sent == 0 && messageId != null) {
-                    messageHandler.recordWriteResult(messageId, false);
+                    messageHandler.onNoPeerAvailable(messageId);
+                    notifyUiLog("Queued " + messageId + " — waiting for a nearby peer.");
+                } else if (messageId != null) {
+                    notifyUiLog("Sending " + messageId + " to " + sent + " peer(s).");
                 }
             }
 
@@ -106,7 +132,8 @@ public class BLEManager {
                 String messageId = extractMessageId(packetJson);
                 boolean queued = gattClient.writePacketToDevice(targetDeviceAddress, packetJson, messageId);
                 if (!queued && messageId != null) {
-                    messageHandler.recordWriteResult(messageId, false);
+                    messageHandler.onNoPeerAvailable(messageId);
+                    notifyUiLog("Peer " + targetDeviceAddress + " unavailable; kept " + messageId + " queued.");
                 }
             }
 
@@ -129,7 +156,9 @@ public class BLEManager {
 
             @Override
             public void onAckReceived(String messageId, String status) {
-                // Relay queue and message status already updated in Room
+                notifyUiLog("ACK received for " + messageId + ": " + status);
+                UiListener cb = uiListener;
+                if (cb != null) mainHandler.post(() -> cb.onAckReceived(messageId, status));
             }
         });
     }
@@ -161,6 +190,75 @@ public class BLEManager {
         advertiser.start();
         scanner.start();
         return true;
+    }
+
+    public void setUiListener(UiListener listener) {
+        this.uiListener = listener;
+    }
+
+    private void notifyUiLog(String message) {
+        UiListener cb = uiListener;
+        if (cb != null) {
+            mainHandler.post(() -> cb.onLog(message));
+        }
+    }
+
+    public boolean startAdvertisingOnly() {
+        if (!deviceManager.isBluetoothEnabled(appContext) || !hasRequiredPermissions(appContext)) {
+            return false;
+        }
+        gattServer.start();
+        advertiser.start();
+        notifyUiLog("BLE advertising started.");
+        return true;
+    }
+
+    public void stopAdvertisingOnly() {
+        advertiser.stop();
+        notifyUiLog("BLE advertising stopped.");
+    }
+
+    public boolean startScanningOnly() {
+        if (!deviceManager.isBluetoothEnabled(appContext) || !hasRequiredPermissions(appContext)) {
+            return false;
+        }
+        scanner.start();
+        notifyUiLog("BLE scanning started.");
+        return true;
+    }
+
+    public void stopScanningOnly() {
+        scanner.stop();
+        notifyUiLog("BLE scanning stopped.");
+    }
+
+    public boolean connectToDevice(String address) {
+        if (!hasConnectPermission(appContext)) return false;
+        BluetoothDevice device = deviceManager.getDevice(address);
+        if (device == null) return false;
+        gattClient.connect(device);
+        notifyUiLog("Connecting to " + address + "...");
+        return true;
+    }
+
+    public java.util.Map<String, BluetoothDevice> getDiscoveredDevices() {
+        return deviceManager.getAllDevices();
+    }
+
+    public java.util.List<String> getConnectedAddresses() {
+        return gattClient.getConnectedDeviceAddresses();
+    }
+
+    public boolean isAdvertising() {
+        return advertiser.isAdvertising();
+    }
+
+    public boolean isScanning() {
+        return scanner.isScanning();
+    }
+
+    public void drainPendingQueueNow() {
+        messageHandler.drainPendingRelayQueue(null);
     }
 
     public void sendEmergencyPacket(JSONObject packet) {

@@ -83,8 +83,9 @@ function buildDefaultProfilePayload(user, overrides = {}) {
   const safeRequested = [ROLES.VICTIM, ROLES.VOLUNTEER, ROLES.RESCUER, ROLES.ADMIN].includes(requestedRole)
     ? requestedRole
     : ROLES.VICTIM;
-  const role = safeRequested;
-  const approvalStatus = 'approved';
+  const isRescuerApplication = !isBootAdmin && safeRequested === ROLES.RESCUER;
+  const role = isRescuerApplication ? ROLES.VICTIM : safeRequested;
+  const approvalStatus = isRescuerApplication ? 'pending' : 'approved';
 
   const fallbackName = user.displayName || user.email?.split('@')[0] || 'ResQNet User';
   return {

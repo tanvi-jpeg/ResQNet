@@ -117,6 +117,7 @@ public class BLEMessageHandler {
                     q.expiryTimestamp = expiry;
                     q.status = "queued";
                     q.attempts = 0;
+                    q.sourceDeviceAddress = sourceDeviceAddress;
                     db.dao().insertRelayItem(q);
 
                     listener.onForwardRequired(nextJson, sourceDeviceAddress);
@@ -165,6 +166,7 @@ public class BLEMessageHandler {
                 q.expiryTimestamp = pkt.optLong("expiry_timestamp", 0L);
                 q.status = "queued";
                 q.attempts = 0;
+                q.sourceDeviceAddress = null;
                 db.dao().insertRelayItem(q);
 
                 listener.onForwardRequired(packetJson, null);
@@ -207,7 +209,7 @@ public class BLEMessageHandler {
         }
         RelayQueueEntity item = db.dao().findRelayItemByMessageId(messageId);
         if (item != null) {
-            db.dao().updateRelayStatus(messageId, "delivered", item.attempts);
+            db.dao().updateRelayStatus(messageId, "acknowledged", item.attempts);
         }
         listener.onAckReceived(messageId, status);
     }
@@ -222,13 +224,33 @@ public class BLEMessageHandler {
                     db.dao().updateRelayStatus(item.messageId, "failed", item.attempts);
                     continue;
                 }
-                db.dao().updateRelayStatus(item.messageId, "queued", item.attempts + 1);
+                if (targetDeviceAddress != null && !targetDeviceAddress.isEmpty()
+                        && item.sourceDeviceAddress != null
+                        && item.sourceDeviceAddress.equalsIgnoreCase(targetDeviceAddress)) {
+                    // Prevent looping packet directly back to the hop that sent it
+                    continue;
+                }
+                db.dao().updateRelayStatus(item.messageId, "sending", item.attempts);
                 if (targetDeviceAddress != null && !targetDeviceAddress.isEmpty()) {
                     listener.onSendToPeerRequired(item.packetJson, targetDeviceAddress);
                 } else {
-                    listener.onForwardRequired(item.packetJson, null);
+                    listener.onForwardRequired(item.packetJson, item.sourceDeviceAddress);
                 }
             }
+        });
+    }
+
+    public void onNoPeerAvailable(String messageId) {
+        if (messageId == null || messageId.isEmpty()) {
+            return;
+        }
+        executor.execute(() -> {
+            RelayQueueEntity item = db.dao().findRelayItemByMessageId(messageId);
+            if (item == null || "acknowledged".equals(item.status) || "delivered".equals(item.status)) {
+                return;
+            }
+            // Keep queued without incrementing attempts because no peer was in range
+            db.dao().updateRelayStatus(messageId, "queued", item.attempts);
         });
     }
 
@@ -238,13 +260,19 @@ public class BLEMessageHandler {
         }
         executor.execute(() -> {
             RelayQueueEntity item = db.dao().findRelayItemByMessageId(messageId);
-            if (item == null) {
+            if (item == null || "acknowledged".equals(item.status) || "delivered".equals(item.status)) {
                 return;
             }
-            if (!success) {
+            if (success) {
+                db.dao().updateRelayStatus(messageId, "sent", item.attempts);
+                db.dao().updateMessageAcknowledgement(messageId, "sent");
+            } else {
                 int nextAttempts = item.attempts + 1;
                 String nextStatus = nextAttempts >= MAX_RELAY_ATTEMPTS ? "failed" : "queued";
                 db.dao().updateRelayStatus(messageId, nextStatus, nextAttempts);
+                if ("failed".equals(nextStatus)) {
+                    db.dao().updateMessageAcknowledgement(messageId, "failed");
+                }
             }
         });
     }

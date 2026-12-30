@@ -47,6 +47,16 @@ public final class BLEProtocol {
         return Double.toString(value);
     }
 
+    public static boolean isValidCoordinates(double latitude, double longitude) {
+        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)) {
+            return false;
+        }
+        if (latitude < -90.0 || latitude > 90.0 || longitude < -180.0 || longitude > 180.0) {
+            return false;
+        }
+        return !(latitude == 0.0 && longitude == 0.0);
+    }
+
     public static String generateMessageId() {
         return "msg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }
@@ -96,10 +106,36 @@ public final class BLEProtocol {
             int maxHops,
             long ttlMs
     ) throws JSONException {
+        return createPacket(
+                messageId, emergencyId, senderId, senderName, senderRole,
+                recipientRole, messageType, payload, latitude, longitude,
+                isValidCoordinates(latitude, longitude) ? "available" : "unavailable",
+                maxHops, ttlMs
+        );
+    }
+
+    public static JSONObject createPacket(
+            String messageId,
+            String emergencyId,
+            String senderId,
+            String senderName,
+            String senderRole,
+            String recipientRole,
+            String messageType,
+            String payload,
+            double latitude,
+            double longitude,
+            String locationStatus,
+            int maxHops,
+            long ttlMs
+    ) throws JSONException {
         String id = (messageId != null && !messageId.isEmpty()) ? messageId : generateMessageId();
         long now = System.currentTimeMillis();
         long effectiveTtl = ttlMs > 0 ? ttlMs : DEFAULT_TTL_MS;
         int effectiveMaxHops = maxHops > 0 ? maxHops : DEFAULT_MAX_HOPS;
+        String safeLocStatus = ("available".equals(locationStatus) || "unavailable".equals(locationStatus) || "pending".equals(locationStatus))
+                ? locationStatus
+                : (isValidCoordinates(latitude, longitude) ? "available" : "unavailable");
         String hash = computeIntegrityHash(
                 id, emergencyId, senderId, recipientRole, messageType, payload, latitude, longitude, now
         );
@@ -116,6 +152,7 @@ public final class BLEProtocol {
         pkt.put("payload", payload);
         pkt.put("latitude", latitude);
         pkt.put("longitude", longitude);
+        pkt.put("location_status", safeLocStatus);
         pkt.put("timestamp", now);
         pkt.put("expiry_timestamp", now + effectiveTtl);
         pkt.put("hop_count", 0);

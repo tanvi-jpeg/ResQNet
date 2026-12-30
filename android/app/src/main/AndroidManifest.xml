@@ -30,6 +30,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SosActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".BleCommActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".SosStatusActivity"
+            android:exported="false" />
+
         <service
             android:name=".ble.BLEMessageService"
             android:exported="false"

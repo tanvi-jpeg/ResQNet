@@ -67,14 +67,32 @@ export function validateLogin(data) {
   return { valid: errors.length === 0, errors };
 }
 
+export function validateCoordinates(latRaw, lngRaw) {
+  if (latRaw === '' || latRaw === null || latRaw === undefined || lngRaw === '' || lngRaw === null || lngRaw === undefined) {
+    return { valid: false, error: 'GPS coordinates are missing. Capture GPS or confirm sending without location.' };
+  }
+  const lat = Number(latRaw);
+  const lng = Number(lngRaw);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { valid: false, error: 'GPS coordinates must be valid numbers.' };
+  }
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return { valid: false, error: 'GPS coordinates are out of range (lat -90..90, lng -180..180).' };
+  }
+  if (lat === 0 && lng === 0) {
+    return { valid: false, error: 'Placeholder coordinates (0, 0) are not valid. Capture GPS or confirm sending without location.' };
+  }
+  return { valid: true, latitude: lat, longitude: lng };
+}
+
 export function validateSosInput(data) {
   const errors = [];
   const validTypes = ['Medical', 'Flood', 'Earthquake', 'Landslide', 'Fire', 'Trapped', 'Other'];
   const validSeverities = ['critical', 'high', 'medium', 'low'];
   const peopleCount = Number(data.peopleCount);
   const description = String(data.description || '').trim();
-  const lat = Number(data.latitude);
-  const lng = Number(data.longitude);
+  const allowUnavailable =
+    Boolean(data.allowUnavailableLocation) || data.locationStatus === 'unavailable';
 
   if (!validTypes.includes(data.emergencyType)) {
     errors.push('Select a valid emergency type.');
@@ -88,8 +106,12 @@ export function validateSosInput(data) {
   if (description.length > LIMITS.description) {
     errors.push(`Description cannot exceed ${LIMITS.description} characters.`);
   }
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-    errors.push('Valid GPS coordinates are required.');
+
+  if (!allowUnavailable) {
+    const coordCheck = validateCoordinates(data.latitude, data.longitude);
+    if (!coordCheck.valid) {
+      errors.push(coordCheck.error);
+    }
   }
   return { valid: errors.length === 0, errors };
 }

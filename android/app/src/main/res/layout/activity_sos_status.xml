@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F3F6FA">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="SOS &amp; Relay Status"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="#0B1F3A" />
+
+        <Button
+            android:id="@+id/btn_refresh_status"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="#1D5FB8"
+            android:text="Refresh from Local Room DB"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/tv_sos_status_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#FFFFFF"
+            android:fontFamily="monospace"
+            android:padding="16dp"
+            android:text="Loading SOS records..."
+            android:textSize="13sp"
+            android:textColor="#0F1D2E" />
+
+    </LinearLayout>
+</ScrollView>
